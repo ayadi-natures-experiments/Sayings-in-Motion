@@ -1,0 +1,1718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sayings in motion</title>
+<meta name="claude:search" content="A single-stage viewer that shows one famous saying at a time, such as Knowledge is power or I think therefore I am, as an animated line drawing with a step-by-step reading of the drawing, the quote's source, year and context, and what people usually miss about it. Viewers press Next, Previous or Random, scrub a timeline, and switch between light and dark mode. Monochrome spec-sheet look with uppercase monospace labels, hairline grids and one orange accent; an animated explainer of quotes and philosophy.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jura:wght@300;600;700&family=Geist+Mono:wght@400;500&family=Geist:wght@400&display=swap">
+<style>
+/* DSGN system: paper/ink or night/chalk, one signal orange per composition, 0 radius, hairlines. Layout: stage left, spec sheet right. */
+:root{--paper-1:#e6e6e3;--ink-0:#141414;--ink-3:#5f5f5c;--night-0:#0d0d0d;--chalk-0:#ededea;--chalk-2:#9c9c98;--signal:#ff4f1f;
+  --bg:var(--paper-1);--fg:var(--ink-0);--muted:var(--ink-3);--line-faint:rgba(20,20,20,.18);--marker:#c8c8c5;--grain:0;
+  --font-display:"Jura","Eurostile","Helvetica Neue",sans-serif;--font-mono:"Geist Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;--font-sans:"Geist","Helvetica Neue",Helvetica,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-ground="paper"]){--bg:var(--night-0);--fg:var(--chalk-0);--muted:var(--chalk-2);--line-faint:rgba(237,237,234,.16);--marker:#3a3a38;--grain:.07;color-scheme:dark}}
+:root[data-theme="dark"]:not([data-ground="paper"]),:root[data-ground="night"]{--bg:var(--night-0);--fg:var(--chalk-0);--muted:var(--chalk-2);--line-faint:rgba(237,237,234,.16);--marker:#3a3a38;--grain:.07;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg) url(ds/assets/textures/paper-light.png) center/cover fixed;color:var(--fg);font-family:var(--font-sans);font-size:16px;line-height:1.45}
+:root[data-ground="night"] body{background-image:none}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;background:url(ds/assets/textures/paper-light.png) center/cover;filter:invert(1);opacity:var(--grain)}
+.label{font:500 11px/1.3 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;margin:0}
+.tag{font:500 11px/1.3 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;background:var(--fg);color:var(--bg);padding:4px 8px}
+button{font:inherit;color:inherit}
+button:focus-visible{outline:1px solid var(--fg);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+
+<style>
+.app{max-width:1360px;margin:0 auto;padding:24px clamp(16px,4vw,64px) 56px;display:flex;flex-direction:column;gap:24px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border-bottom:1px solid var(--fg);padding-bottom:12px}
+.bar .grow{flex:1}
+.mode{display:flex;border:1.25px solid var(--fg);border-radius:999px;overflow:hidden}
+.mode button{font:500 11px/1.3 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;background:none;border:0;padding:5px 12px;cursor:pointer}
+.mode button:hover,.mode button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
+.mode button:focus-visible{outline-offset:-3px}
+</style>
+<header class="bar">
+  <span class="tag">Sayings_in_motion</span>
+  <span class="label">Fifty quotes · drawn as mechanisms</span>
+  <span class="grow"></span>
+  <span class="label" id="count">01 / 10</span>
+  <div class="mode" role="group" aria-label="Color mode"><button id="mlight" type="button" aria-pressed="true">Light</button><button id="mdark" type="button" aria-pressed="false">Dark</button></div>
+</header>
+
+<style>
+.sheet{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(24px,4vw,64px);align-items:start}
+.stagecol{position:sticky;top:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+@media (max-width:900px){.sheet{grid-template-columns:minmax(0,1fr)}.stagecol{position:static}}
+.stage{position:relative;border:1px solid var(--fg);aspect-ratio:4/3}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stage .tag{position:absolute;top:-1px;left:-1px}
+#esc{position:absolute;width:2.4%;aspect-ratio:1;min-width:10px;border-radius:50%;background:var(--signal);transform:translate(-50%,-50%);pointer-events:none;z-index:3}
+#esc[hidden]{display:none}
+body{overflow-x:clip}
+.stage .readout{position:absolute;top:5px;left:78px;color:var(--muted)}
+.stage .view{position:absolute;top:-1px;right:-1px;border-radius:0;border-width:1px;background:var(--bg)}
+.stage .view[hidden]{display:none}
+@media (max-width:560px){.stage .readout{display:none}}
+.index button.hasalt{box-shadow:inset 0 -3px 0 var(--fg)}
+.index button.hasalt:hover,.index button.hasalt[aria-current="true"]{box-shadow:inset 0 -3px 0 var(--bg)}
+.rail{position:relative;height:40px;touch-action:none;cursor:ew-resize}
+.track{position:absolute;left:8px;right:8px;top:12px;border-top:1px solid var(--fg)}
+.tick{position:absolute;top:-6px;width:11px;height:11px;margin-left:-5.5px;border:1px solid var(--fg);border-radius:50%;background:var(--bg);padding:0;cursor:pointer}
+.tick.past{background:var(--fg)}
+.tick span{position:absolute;top:14px;left:50%;transform:translateX(-50%);font:500 9px/1 var(--font-mono);letter-spacing:.06em}
+.head{position:absolute;top:-10px;width:2px;height:20px;margin-left:-1px;background:var(--fg);pointer-events:none}
+.beat{display:flex;flex-direction:column;gap:6px;min-height:6.2em}
+.beat p{font-family:var(--font-display);font-weight:600;font-size:clamp(18px,1.9vw,25px);line-height:1.18;letter-spacing:.01em;margin:0;max-width:34ch;text-wrap:balance}
+.keys{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start}
+.key{font:500 11px/1 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;background:var(--bg);border:2px solid var(--fg);padding:12px 16px;cursor:pointer;position:relative;margin-bottom:7px}
+.key::after{content:"";position:absolute;left:-2px;right:-2px;top:100%;height:7px;border:2px solid var(--fg);border-top:0;background:repeating-linear-gradient(135deg,var(--fg) 0 1px,transparent 1px 4px)}
+.key:hover,.key.primary{background:var(--fg);color:var(--bg)}
+.key.primary:hover{background:var(--bg);color:var(--fg)}
+.hint{color:var(--muted);align-self:center}
+.index{display:flex;flex-wrap:wrap;padding-left:1px}
+.index button{font:500 11px/1 var(--font-mono);letter-spacing:.06em;background:none;border:1px solid var(--fg);margin-left:-1px;padding:7px 9px;cursor:pointer}
+.index button:hover,.index button[aria-current="true"]{background:var(--fg);color:var(--bg)}
+@keyframes flick{0%{opacity:0}40%{opacity:1}55%{opacity:0}70%,100%{opacity:1}}
+.cut .stage canvas{animation:flick 160ms steps(1)}
+</style>
+<main class="sheet">
+  <section class="stagecol" aria-label="Animation">
+    <div class="stage">
+      <canvas id="cv" role="img" aria-label="Animated drawing of the current saying"></canvas>
+      <span class="tag" id="fig">Fig. 01</span>
+      <span id="esc" hidden></span>
+      <span class="label readout" id="readout">T+ 00.0 / 11.0 S</span>
+      <div class="mode view" id="view" role="group" aria-label="Drawing version" hidden><button id="va" type="button" aria-pressed="true">A · Literal</button><button id="vb" type="button" aria-pressed="false">B · Abstract</button></div>
+    </div>
+    <div class="rail" id="rail" aria-label="Timeline. Drag to scrub.">
+      <div class="track" id="track"><div class="head" id="head"></div></div>
+    </div>
+    <div class="beat" aria-live="off">
+      <span class="label" id="beatno">[01] Force</span>
+      <p id="beattext">Push the wall head-on. Nothing moves.</p>
+    </div>
+    <div class="keys">
+      <button class="key" id="prev" type="button">← Prev</button>
+      <button class="key primary" id="next" type="button">Next →</button>
+      <button class="key" id="rand" type="button">✳ Random</button>
+      <button class="key" id="play" type="button">Pause</button>
+      <span class="label hint">Keys · ← → R V Space</span>
+    </div>
+    <nav class="index" id="index" aria-label="All sayings"></nav>
+  </section>
+
+<style>
+.spec{display:flex;flex-direction:column;gap:22px;min-width:0}
+.kicker{display:flex;justify-content:space-between;gap:16px}
+h1{font-family:var(--font-display);font-size:clamp(34px,4.4vw,62px);line-height:.94;letter-spacing:-.01em;margin:0;text-wrap:balance;transform-origin:left center}
+h1 b{display:block;font-weight:700;text-transform:uppercase}
+h1 i{display:block;font-style:normal;font-weight:300;text-transform:lowercase}
+.specs{display:flex;flex-direction:column;border-top:1px solid var(--fg)}
+.specs div{display:flex;justify-content:space-between;gap:24px;padding:7px 0;border-bottom:1px dashed var(--muted);font:500 11px/1.3 var(--font-mono);letter-spacing:.06em;text-transform:uppercase}
+.specs div span:last-child{text-align:right}
+.block{display:flex;flex-direction:column;gap:8px}
+.block p{margin:0;max-width:58ch}
+.claim .specs div{text-transform:none;font:400 14px/1.4 var(--font-sans);letter-spacing:0}
+.claim .specs div span:first-child{font:500 11px/1.6 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.claim .specs div span:last-child{text-align:left;flex:1;max-width:44ch}
+.beats{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.beats button{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;width:100%;text-align:left;background:none;border:0;padding:7px 8px;cursor:pointer}
+.beats .n{font:500 11px/1.6 var(--font-mono);letter-spacing:.06em}
+.beats .l{font-family:var(--font-display);font-weight:700;font-size:16px;letter-spacing:.04em;text-transform:uppercase;line-height:1.2}
+.beats .x{grid-column:2;font-size:14px;line-height:1.4;color:var(--muted)}
+.beats button.on{background:var(--marker)}
+.beats button.on .x{color:var(--fg)}
+.beats button:hover{background:var(--fg);color:var(--bg)}
+.beats button:hover .x{color:var(--bg)}
+.strip{color:var(--muted);white-space:nowrap;overflow:hidden;border-top:1px solid var(--fg);padding-top:8px}
+@keyframes stamp{from{transform:scale(1.06)}to{transform:none}}
+@keyframes wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+.cut h1{animation:stamp 320ms cubic-bezier(.2,.8,.2,1)}
+.cut .wipe{animation:wipe 320ms steps(8)}
+</style>
+  <aside class="spec" aria-live="polite">
+    <div class="kicker label"><span id="kno">No. 01</span><span id="kmethod">Method · mechanism</span></div>
+    <h1 id="title"><b>Knowledge is</b><i>power.</i></h1>
+    <div class="specs wipe" id="specs">
+      <div><span>Attributed to</span><span>Francis Bacon</span></div>
+      <div><span>Year</span><span>1597</span></div>
+      <div><span>Source</span><span>Meditationes Sacrae</span></div>
+    </div>
+    <div class="block wipe"><h2 class="label">Context</h2><p id="context">Bacon wrote that knowledge itself is power in 1597. He meant that nature can only be commanded by someone who first understands how it works.</p></div>
+    <div class="block wipe"><h2 class="label">Often missed</h2><p id="missed"></p></div>
+    <div class="block wipe claim" id="claim" hidden><h2 class="label">What the drawing has to say</h2><div class="specs"><div><span>Says</span><span id="says"></span></div><div><span>Must not say</span><span id="saysnot"></span></div></div></div>
+    <div class="block"><h2 class="label">Read the drawing</h2><ol class="beats" id="beats"></ol></div>
+    <div class="label strip" id="strip">SIM_2026_01 · V.01 · Dots, lines, one signal ·</div>
+  </aside>
+</main>
+
+</div>
+<script>
+let INK='#141414', MUTED='#5f5f5c', FAINT='rgba(20,20,20,.18)', ACC='#ff4f1f', BG='#e6e6e3', MARK='#c8c8c5';
+const TAU=Math.PI*2;
+const cl=x=>Math.max(0,Math.min(1,x)), sg=(t,a,b)=>cl((t-a)/(b-a)), ez=x=>x*x*(3-2*x), lerp=(a,b,k)=>a+(b-a)*k, pad=n=>String(n).padStart(2,'0');
+function dot(c,x,y,r,col){c.beginPath();c.arc(x,y,r,0,TAU);c.fillStyle=col;c.fill();}
+function ring(c,x,y,r,col,w){c.beginPath();c.arc(x,y,r,0,TAU);c.strokeStyle=col;c.lineWidth=w||1.5;c.stroke();}
+function seg(c,x1,y1,x2,y2,col,w){c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.strokeStyle=col;c.lineWidth=w||1.5;c.stroke();}
+function lab(c,x,y,s,al,col){c.font='500 6.5px "Geist Mono",ui-monospace,monospace';c.textAlign=al||'left';c.textBaseline='middle';c.fillStyle=col||INK;c.fillText(s.toUpperCase(),x,y);}
+function hatch(c,sp){c.beginPath();for(let x=-900;x<900;x+=sp||5){c.moveTo(x,400);c.lineTo(x+800,-400);}c.strokeStyle=INK;c.lineWidth=0.7;c.stroke();}
+function frameGrid(c){
+  c.beginPath();for(let x=50;x<400;x+=50){c.moveTo(x,0);c.lineTo(x,300);}for(let y=50;y<300;y+=50){c.moveTo(0,y);c.lineTo(400,y);}
+  c.strokeStyle=FAINT;c.lineWidth=0.6;c.stroke();
+  [[14,286],[386,286],[386,30]].forEach(p=>{seg(c,p[0]-5,p[1],p[0]+5,p[1],INK,0.7);seg(c,p[0],p[1]-5,p[0],p[1]+5,INK,0.7);});
+}
+
+/* 01 Knowledge is power */
+function s1(c,t,T){
+  c.lineCap='round';
+  seg(c,20,230,380,230,INK,1);
+  const gather=ez(sg(t,0.36,0.52)), draw=sg(t,0.5,0.6), jump=ez(sg(t,0.62,0.7)), tip=sg(t,0.72,0.82);
+  const th=lerp(0.41,-0.16,ez(sg(t,0.7,0.76)));
+  const px=215,py=212, L=[px-110*Math.cos(th),py-110*Math.sin(th)], R=[px+40*Math.cos(th),py+40*Math.sin(th)];
+  c.save();c.translate(290,230);c.rotate(Math.PI/2*tip*tip);
+  for(let i=0;i<2;i++)for(let j=0;j<5;j++){
+    if((i+j)%2===0){c.save();c.beginPath();c.rect(-40+i*20,-100+j*20,20,20);c.clip();hatch(c,4);c.restore();}
+    c.strokeStyle=INK;c.lineWidth=1.5;c.strokeRect(-40+i*20,-100+j*20,20,20);
+  }
+  c.restore();
+  if(tip===0)lab(c,270,120,'Wall','center');
+  const src=[[60,60],[150,40],[235,75],[335,55],[185,112]];
+  const dst=[L,[(L[0]+px)/2,(L[1]+py)/2],[px,py],R,[203,230]];
+  if(draw>0){
+    seg(c,L[0],L[1],lerp(L[0],R[0],draw),lerp(L[1],R[1],draw),INK,2.5);
+    if(draw>=0.5){c.beginPath();c.moveTo(203,230);c.lineTo(px,py);c.lineTo(227,230);c.strokeStyle=INK;c.lineWidth=2;c.stroke();}
+    if(draw>=1&&t<0.7)lab(c,150,172,'Lever','center');
+  }
+  let n=0;
+  src.forEach((p,i)=>{
+    const a=sg(t,0.18,0.34)*5-i; if(a<=0)return; n++;
+    const fl=(1-gather)*4;
+    const x=lerp(p[0]+Math.sin(T*1.3+i)*fl,dst[i][0],gather), y=lerp(p[1]+Math.cos(T*1.1+i*2)*fl,dst[i][1],gather);
+    dot(c,x,y,3.4,BG);ring(c,x,y,3.4,INK,1.4);
+    if(gather===0)lab(c,x+7,y,'Fact_0'+(i+1));
+  });
+  let x=70,y=223;
+  if(t<0.16){const u=sg(t,0.02,0.16); if(u<0.6){const k=u/0.6;x=lerp(60,243,k*k);}else{const k=(u-0.6)/0.4;x=lerp(243,70,1-(1-k)*(1-k));}}
+  else if(t>=0.62){x=lerp(70,L[0],jump);y=lerp(223,L[1]-9,jump)-Math.sin(Math.PI*jump)*55;}
+  dot(c,x,y,7,ACC);
+  lab(c,24,282,'Facts '+pad(n)+' / 05 · Wall '+(tip>0.5?'down':'standing'));
+}
+
+/* 02 Hell is other people */
+function s2(c,t,T){
+  const cx=200,cy=150,N=5,th0=-Math.PI/2,st=TAU/N;
+  const k=[],obs=[];let n=0;
+  for(let i=0;i<N;i++){
+    const a=ez(sg(t,0.22+i*0.08,0.32+i*0.08)); k[i]=ez(sg(t,0.31+i*0.08,0.36+i*0.08)); if(k[i]>=0.5)n++;
+    const an=th0+i*st, d=lerp(1.9,1,a); obs[i]=[cx+150*d*Math.cos(an),cy+105*d*Math.sin(an),an];
+  }
+  const blob=()=>{c.beginPath();
+    for(let j=0;j<=210;j++){const th=j*TAU/210, d=(th-th0)/st, id=Math.round(d), loc=(d-id)*st, i=((id%N)+N)%N;
+      const free=40+9*Math.sin(3*th+T*1.7)+6*Math.sin(5*th-T*2.3)+4*Math.sin(2*th+T);
+      const r=lerp(free,40*Math.cos(Math.PI/N)/Math.cos(loc),k[i]);
+      const x=cx+r*Math.cos(th),y=cy+r*Math.sin(th); j?c.lineTo(x,y):c.moveTo(x,y);}
+    c.closePath();};
+  for(let i=0;i<N;i++){ if(k[i]<=0)continue; const [ox,oy,an]=obs[i];
+    c.setLineDash([2,4]);
+    seg(c,ox,oy,cx+46*Math.cos(an+0.6),cy+46*Math.sin(an+0.6),INK,0.9);seg(c,ox,oy,cx+46*Math.cos(an-0.6),cy+46*Math.sin(an-0.6),INK,0.9);
+    c.setLineDash([]);
+  }
+  blob();c.fillStyle=ACC;c.fill();
+  for(let i=0;i<N;i++){ if(k[i]<0.5)continue; const an=obs[i][2];
+    c.save();blob();c.clip();
+    c.beginPath();c.moveTo(cx,cy);c.lineTo(cx+90*Math.cos(an-st/2),cy+90*Math.sin(an-st/2));c.lineTo(cx+90*Math.cos(an+st/2),cy+90*Math.sin(an+st/2));c.closePath();
+    c.fillStyle=MARK;c.fill();c.clip();hatch(c,5);c.restore();
+  }
+  blob();c.strokeStyle=INK;c.lineWidth=1.8;c.lineJoin='miter';c.stroke();
+  for(let i=0;i<N;i++){const [ox,oy,an]=obs[i];
+    dot(c,ox,oy,10,BG);ring(c,ox,oy,10,INK,1.5);dot(c,ox-5*Math.cos(an),oy-5*Math.sin(an),3.2,INK);}
+  lab(c,24,282,'Observers '+pad(n)+' / 05 · Self '+(n===5?'fixed':n?'partly fixed':'free'));
+}
+
+/* 03 I think, therefore I am */
+function s3(c,t,T){
+  c.lineCap='round';
+  function wiped(w,x0,x1,fn){ if(w>=1)return; const xw=lerp(x0-2,x1+2,w);
+    c.save();c.beginPath();c.rect(xw,0,400-xw,300);c.clip();fn();c.restore();
+    if(w>0){seg(c,xw,24,xw,270,INK,0.8);lab(c,xw,16,'Doubt','center');} }
+  wiped(ez(sg(t,0.06,0.22)),272,328,()=>{ring(c,300,78,22,INK,1.5);for(let i=0;i<8;i++){const a=i*TAU/8;seg(c,300+28*Math.cos(a),78+28*Math.sin(a),300+34*Math.cos(a),78+34*Math.sin(a),INK,1.5);}lab(c,300,122,'World','center');});
+  wiped(ez(sg(t,0.22,0.4)),30,370,()=>{seg(c,30,210,370,210,INK,1.5);c.save();c.beginPath();c.rect(30,210,340,14);c.clip();hatch(c,6);c.restore();lab(c,60,236,'Ground');});
+  wiped(ez(sg(t,0.4,0.54)),180,222,()=>{dot(c,200,128,12,BG);ring(c,200,128,12,INK,1.5);seg(c,200,140,200,182,INK,1.5);seg(c,200,182,188,210,INK,1.5);seg(c,200,182,212,210,INK,1.5);seg(c,200,152,184,168,INK,1.5);seg(c,200,152,216,168,INK,1.5);lab(c,226,150,'Body');});
+  const q=sg(t,0.5,0.56), m=ez(sg(t,0.74,0.84));
+  const on=t<0.74?(Math.sin(T*9)*Math.sin(T*23+1)>-0.25):true;
+  if(q>0&&m<1&&on){c.save();c.translate(200,128);c.scale(1-m,1-m);
+    c.font='700 44px "Jura","Helvetica Neue",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=INK;c.fillText('?',0,2);c.restore();}
+  if(q>0&&t<0.74)lab(c,200,166,'Cogito','center');
+  if(m>0){
+    dot(c,200,128,9*m,ACC);
+    if(t>0.84){for(let j=0;j<2;j++){const p=(T*0.6+j*0.5)%1;ring(c,200,128,9+34*p,INK,p<0.5?1.2:0.6);}lab(c,200,178,'Sum','center');}
+  }
+  const left=3-(t>0.22)-(t>0.4)-(t>0.54);
+  lab(c,24,282,'Certainties erased '+pad(3-left)+' / 03 · Remaining '+(t>0.54?'01':'—'));
+}
+
+/* 04 Same river twice */
+function s4(c,t,T){
+  const tt=t*11, S=100, ta=0.147, tb=0.273;
+  c.lineCap='round';
+  const curve=u=>(u<=0||u>=1)?0:Math.pow(Math.sin(Math.PI*u),0.6);
+  const d1=curve(sg(t,0.1,0.32)), d2=curve(sg(t,0.58,0.8)), d=Math.max(d1,d2);
+  [[150,8],[288,8]].forEach(b=>{c.save();c.beginPath();c.rect(0,b[0],400,b[1]);c.clip();hatch(c,5);c.restore();seg(c,0,b[0],400,b[0],INK,1);seg(c,0,b[0]+b[1],400,b[0]+b[1],INK,1);});
+  lab(c,24,142,'Bank · fixed');lab(c,376,142,'Flow →','right');
+  const Yl=(i,x)=>172+i*16+4*Math.sin(0.03*x-tt*3+i*1.3)+2.5*Math.sin(0.071*x-tt*2.2+i)+d*5*Math.exp(-Math.pow((x-215)/45,2))*Math.sin(0.3*x-tt*8)*Math.exp(-i*0.25);
+  function foot(fy){c.save();c.strokeStyle=INK;c.lineWidth=1.8;c.fillStyle=BG;c.translate(200,fy);
+    c.beginPath();c.moveTo(-7,-fy-20);c.lineTo(-7,-4);c.quadraticCurveTo(-7,8,3.2,8);c.lineTo(24,8);c.quadraticCurveTo(32,8,30.4,1.6);c.quadraticCurveTo(19.2,-7.2,7,-9.6);c.lineTo(7,-fy-20);
+    c.fill();c.stroke();c.restore();}
+  if(d1>0){foot(lerp(40,205,d1));lab(c,236,60,'Step_01');}
+  if(d2>0){foot(lerp(40,205,d2));lab(c,236,60,'Step_02');lab(c,236,70,'Same foot · same spot');}
+  for(let i=0;i<7;i++){c.beginPath();for(let x=0;x<=400;x+=5){const y=Yl(i,x);x?c.lineTo(x,y):c.moveTo(x,y);}c.strokeStyle=INK;c.lineWidth=1.4-i*0.1;c.stroke();}
+  const lead=205+(t-ta)*1100, trail=205+Math.max(0,t-tb)*1100;
+  if(t>ta&&trail<400){
+    for(let i=0;i<3;i++){c.beginPath();const x1=Math.min(lead,400)-i*6;for(let x=trail+i*6;x<=x1;x+=4){const y=Yl(i,x);x===trail+i*6?c.moveTo(x,y):c.lineTo(x,y);}c.strokeStyle=ACC;c.lineWidth=3;c.stroke();}
+    lab(c,Math.min(Math.max(trail+4,210),280),164,'Water touched at step_01');
+  }
+  for(let j=0;j<6;j++){const base=j*90+tt*S, x=(base%540)-70, y=Yl(4,x);
+    dot(c,x,y,3.2,BG);ring(c,x,y,3.2,INK,1.2);lab(c,x,y-9,'W_'+(101+Math.floor(base/540)*6+(5-j)),'center',MUTED);}
+  const pct=t<=ta?null:Math.round(100*(Math.min(lead,400)-Math.min(trail,400))/(lead-trail));
+  lab(c,24,26,'Step_01 water still in frame: '+(pct===null?'—':pad(pct)+' %'));
+}
+
+/* 05 Born free, everywhere in chains */
+function s5(c,t,T){
+  const tt=t*12;
+  const HOME=[[200,158],[200,58],[92,232],[308,232]];
+  const LINK=[[1,105,'Obedience',0.38],[2,128,'Need',0.18],[3,128,'Opinion',0.28]], FULL=[105,128,128];
+  const want=(i,ph)=>{const s=tt+ph;return i===0?[200+92*Math.sin(s*1.9),158+52*Math.sin(s*2.7+1)]:[HOME[i][0]+44*Math.sin(s*(1.1+i*0.37)+i*2),HOME[i][1]+(i===1?22:26)*Math.sin(s*(1.6+i*0.23)+i)];};
+  const lens=LINK.map(l=>t<l[3]+0.04?1e3:lerp(240,l[1],ez(sg(t,l[3]+0.04,l[3]+0.1))));
+  const solve=(ph,L)=>{const w=[0,1,2,3].map(i=>want(i,ph)), p=w.map(q=>[q[0],q[1]]);
+    for(let it=0;it<12;it++)LINK.forEach((l,k)=>{const a=p[0],b=p[l[0]],dx=b[0]-a[0],dy=b[1]-a[1],d=Math.hypot(dx,dy);
+      if(d>L[k]){const e=(d-L[k])/2/d;a[0]+=dx*e;a[1]+=dy*e;b[0]-=dx*e;b[1]-=dy*e;}});
+    return {p,w};};
+  function chain(A,E,sag){const mx=(A[0]+E[0])/2,my=(A[1]+E[1])/2+sag, len=Math.hypot(E[0]-A[0],E[1]-A[1])+sag*0.6, n=Math.max(2,Math.floor(len/8.5));
+    for(let k=0;k<n;k++){const u=(k+0.5)/n, a=(1-u)*(1-u), b=2*u*(1-u), cc=u*u;
+      const x=a*A[0]+b*mx+cc*E[0], y=a*A[1]+b*my+cc*E[1];
+      const tx=2*(1-u)*(mx-A[0])+2*u*(E[0]-mx), ty=2*(1-u)*(my-A[1])+2*u*(E[1]-my);
+      c.beginPath();c.ellipse(x,y,5.2,(k&1)?1.5:3.3,Math.atan2(ty,tx),0,TAU);c.strokeStyle=INK;c.lineWidth=sag<1?1.5:1.1;c.stroke();}}
+  const hyp=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const z=lerp(1,0.36,ez(sg(t,0.76,0.9))), near=z>0.8;
+  function unit(ph,main){
+    const L=main?lens:FULL, r=solve(ph,L), p=r.p, w=r.w;
+    if(main){
+      c.beginPath();for(let s=0;s<50;s++){const q=[200+92*Math.sin((tt-s*0.025)*1.9),158+52*Math.sin((tt-s*0.025)*2.7+1)];s?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]);}
+      c.setLineDash([2,3]);c.strokeStyle=INK;c.lineWidth=0.9;c.stroke();
+      if(hyp(w[0],p[0])>6){seg(c,p[0][0],p[0][1],w[0][0],w[0][1],INK,0.8);c.setLineDash([]);ring(c,w[0][0],w[0][1],7,INK,1);if(near)lab(c,w[0][0],w[0][1]+14,'Wants to be here','center');}
+      if(t>=0.5&&hyp(w[1],p[1])>4){c.setLineDash([2,3]);seg(c,p[1][0],p[1][1],w[1][0],w[1][1],INK,0.8);ring(c,w[1][0],w[1][1],11,INK,1);if(near)lab(c,w[1][0],w[1][1]-17,'Master wants to be here','center');}
+      c.setLineDash([]);
+    }
+    LINK.forEach((l,k)=>{const j=l[0], vis=main?t>=l[3]-0.03:true, pr=main?sg(t,l[3],l[3]+0.04):1;
+      if(pr>0){const E=[lerp(p[j][0],p[0][0],pr),lerp(p[j][1],p[0][1],pr)], d=hyp(p[0],p[j]);
+        chain(p[j],E,pr<1?0:Math.min(30,Math.max(0,Math.min(L[k],240)-d)*0.4));
+        if(main&&near&&pr>=1){const mx=(p[0][0]+p[j][0])/2,my=(p[0][1]+p[j][1])/2;lab(c,mx+(k===0?12:k===1?-10:10),my+(k===0?0:-12),l[2],k===1?'right':'left');}}
+      if(vis){dot(c,p[j][0],p[j][1],j===1?11:6.5,INK);if(main&&near&&j===1)lab(c,p[j][0]-16,p[j][1],'Master','right');}
+    });
+    dot(c,p[0][0],p[0][1],main?7:6.5,main?ACC:INK);
+    return r;
+  }
+  const phase=(gx,gy)=>(gx||gy)?gx*1.7+gy*2.9+3.1:0;
+  c.save();c.translate(200,150);c.scale(z,z);c.translate(-200,-150);
+  if(z<0.999){
+    for(let gy=-1;gy<=1;gy++)for(let gx=-2;gx<=1;gx++){const a=solve(phase(gx,gy),FULL).p[3], b=solve(phase(gx+1,gy),FULL).p[2];
+      chain([a[0]+gx*400,a[1]+gy*300],[b[0]+(gx+1)*400,b[1]+gy*300],14);}
+    for(let gx=-1;gx<=1;gx++)for(let gy=-1;gy<=1;gy++){ if(!gx&&!gy)continue; c.save();c.translate(gx*400,gy*300);unit(phase(gx,gy),false);c.restore(); }
+  }
+  const r=unit(0,true);
+  c.restore();
+  let n=0;LINK.forEach(l=>{if(t>=l[3]+0.04)n++;});
+  lab(c,24,282,'Chains '+pad(n)+' / 03 · Off course: dot '+pad(Math.round(hyp(r.w[0],r.p[0])))+' · master '+(t>=0.42?pad(Math.round(hyp(r.w[1],r.p[1]))):'—')+(z<0.999?' · View: everyone':''));
+}
+
+/* 06 The medium is the message */
+function s6(c,t,T){
+  const p=t*3, s=Math.floor(p)%3, u=p-Math.floor(p), b=ez(sg(u,0.82,1)), w=[0,0,0];
+  w[s]=1-b; w[(s+1)%3]=b;
+  const show=b<0.5?s:(s+1)%3;
+  c.lineCap='butt';
+  if(show===0){dot(c,112,124,7,INK);lab(c,112,142,'Speaker','center');
+    c.beginPath();c.moveTo(126,130);c.quadraticCurveTo(200,156,272,130);c.setLineDash([2,5]);c.strokeStyle=INK;c.lineWidth=1.2;c.stroke();c.setLineDash([]);
+    lab(c,200,62,'Medium_01 · Voice','center');}
+  if(show===1){c.strokeStyle=INK;c.lineWidth=1.5;c.strokeRect(122,60,156,138);
+    seg(c,134,128,266,128,INK,1);seg(c,134,76,266,76,INK,1);lab(c,134,69,'The Daily');lab(c,266,69,'No. 01','right');
+    for(let r=0;r<6;r++){seg(c,134,140+r*9,194,140+r*9,INK,0.7);seg(c,206,140+r*9,(r===5?240:266),140+r*9,INK,0.7);}
+    lab(c,200,50,'Medium_02 · Print','center');}
+  if(show===2){c.strokeStyle=INK;c.lineWidth=2;c.strokeRect(104,60,192,100);c.lineWidth=1;c.strokeRect(109,65,182,90);
+    seg(c,109,78,291,78,INK,1);for(let i=0;i<3;i++)c.strokeRect(114+i*8,69,5,5);
+    seg(c,200,160,200,176,INK,2);seg(c,172,176,228,176,INK,2);
+    lab(c,200,50,'Medium_03 · Screen','center');}
+  c.font='700 26px "Jura","Helvetica Neue",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=ACC;c.fillText('hello',200,110);
+  let n=0;
+  for(let i=0;i<12;i++){
+    const A=i===0?[285,124]:[90+i*20,330];
+    const B=i<4?[80+i*80,240]:[90+i*20,330];
+    const C=[112+(i>>1)*35+(i&1)*17,228+(i&1)*24];
+    const x=w[0]*A[0]+w[1]*B[0]+w[2]*C[0], y=w[0]*A[1]+w[1]*B[1]+w[2]*C[1];
+    if(y<300)n++;
+    dot(c,x,y,7,BG);ring(c,x,y,7,INK,1.5);
+    if(show===2)dot(c,x,y,3,INK);
+  }
+  lab(c,24,282,'Word: unchanged · Audience '+pad(show===0?1:show===1?4:12));
+}
+
+/* 07 The unexamined life */
+function s7(c,t,T){
+  const R=62,L=Math.PI*R,sp=2*L/8,y0=118;
+  const mc=ez(sg(t,0.48,0.7)), k=lerp(0.0001,1/R,mc);
+  const P=s=>[200+Math.sin(k*s)/k,y0+(1-Math.cos(k*s))/k];
+  const ua=sg(t,0,0.38); let o=4*sp*(1-(1-ua)*(1-ua)); if(t>0.72)o+=(t-0.72)*sp*4;
+  c.beginPath();for(let s=-L;s<=L+0.1;s+=3){const p=P(s);s===-L?c.moveTo(p[0],p[1]):c.lineTo(p[0],p[1]);}
+  c.strokeStyle=INK;c.lineWidth=1.5;c.stroke();
+  for(let j=0;j<8;j++){
+    const s=((((j*sp-o+L)%(2*L))+2*L)%(2*L))-L, p=P(s);
+    if(mc<1&&L-Math.abs(s)<10)continue;
+    c.save();c.translate(p[0],p[1]);c.rotate(k*s);c.strokeStyle=INK;c.lineWidth=1.5;
+    c.beginPath();c.moveTo(-9,0);c.lineTo(-9,-20);c.lineTo(9,-20);c.lineTo(9,0);c.stroke();
+    c.beginPath();c.rect(-9,-20,18,5);c.clip();hatch(c,4);c.restore();
+  }
+  const e=ez(sg(t,0.74,0.92));
+  let x=200,y=y0-7-(t<0.36?Math.abs(Math.sin(o/sp*Math.PI))*3:0);
+  if(t>0.4&&t<0.5){c.setLineDash([2,3]);seg(c,200,y0-7,150,y0-7,INK,0.9);seg(c,200,y0-7,250,y0-7,INK,0.9);c.setLineDash([]);lab(c,200,y0-34,'Looking','center');}
+  if(e>0){const x1=lerp(200,345,e),y1=lerp(y0-7,42,e)-Math.sin(Math.PI*e)*12;
+    c.beginPath();c.moveTo(200,y0-7);c.quadraticCurveTo(lerp(200,270,e),lerp(y0-7,60,e),x1,y1);c.strokeStyle=INK;c.lineWidth=1;c.setLineDash([3,4]);c.stroke();c.setLineDash([]);
+    x=x1;y=y1;if(e>=1)lab(c,x1-10,y1,'Off the track','right');}
+  if(mc>=1)lab(c,200,180,'Same 8 days','center');
+  dot(c,x,y,6,ACC);
+  lab(c,24,282,'Gates passed '+pad(Math.floor(o/sp+0.5))+' · Track '+(mc>=1?'closed loop':mc>0?'bending':'looks straight'));
+}
+
+/* 08 Great power, great responsibility */
+function s8(c,t,T){
+  const lv=Math.min(4,sg(t,0.14,0.6)*4), f=Math.floor(lv), r=10+9.5*(f+ez(cl((lv-f)*2.5))), rho=r*3.4, ky=0.72;
+  const sway=tt=>{ let v=0;
+    const a=(tt-0.02)/0.1; if(a>0&&a<1)v+=22*Math.sin(a*TAU*2)*Math.sin(Math.PI*a);
+    const b=(tt-0.64)/0.3; if(b>0&&b<1)v+=22*Math.sin(b*TAU*2.5)*Math.sin(Math.PI*b);
+    return v; };
+  const cx=200+sway(t), cy=150;let n=0;
+  c.beginPath();c.ellipse(cx,cy,rho,rho*ky,0,0,TAU);c.setLineDash([3,4]);c.strokeStyle=INK;c.lineWidth=0.9;c.stroke();c.setLineDash([]);
+  lab(c,cx,cy-rho*ky-7,'Reach','center');
+  for(let j=0;j<12;j++){
+    const an=j*TAU/12+0.26, rad=62+((j*5)%12)*8, inside=rad<rho;
+    const d=inside?1.5*sway(t-0.012-0.004*(j%3)):0;
+    const x=200+rad*Math.cos(an)+d, y=150+rad*ky*Math.sin(an);
+    if(inside){n++;dot(c,x,y,4.5,INK);}else{dot(c,x,y,3.5,BG);ring(c,x,y,3.5,INK,1);}
+  }
+  dot(c,cx,cy,r,ACC);
+  if(t>0.02&&t<0.12)lab(c,200,196,'Wiggle · nobody in reach','center');
+  if(t>0.64&&t<0.94)lab(c,200,cy+r+12,'Same wiggle','center');
+  lab(c,24,282,'Size ×'+(r/10).toFixed(1)+' · Within reach '+pad(n)+' / 12');
+}
+
+/* 09 What doesn't kill you */
+function s9(c,t,T){
+  const hits=[[0.07,130],[0.24,260],[0.42,190],[0.6,300],[0.78,225]], A=[26,17,10,5,1.5];
+  const heal=hits.map((h,i)=>i<4?ez(sg(t,h[0]+0.07,h[0]+0.16)):0);
+  const Y=x=>{let y=160;hits.forEach((h,i)=>{ if(t<h[0])return; const tau=(t-h[0])/0.16, dx=Math.abs(x-h[1]);
+    y+=A[i]*Math.exp(-tau*3.5)*Math.cos(tau*13-dx*0.05)*Math.exp(-Math.pow(dx/95,2)); });return y;};
+  const HW=x=>{let w=1.6;for(let i=0;i<4;i++)w+=heal[i]*5*Math.exp(-Math.pow((x-hits[i][1])/15,2));return w;};
+  [60,340].forEach(x=>{c.beginPath();c.moveTo(x,Y(x)+2);c.lineTo(x-9,Y(x)+18);c.lineTo(x+9,Y(x)+18);c.closePath();c.strokeStyle=INK;c.lineWidth=1;c.stroke();});
+  c.setLineDash([2,4]);seg(c,60,160,340,160,INK,0.6);c.setLineDash([]);
+  c.beginPath();
+  for(let x=60;x<=340;x+=3){const y=Y(x)-HW(x);x===60?c.moveTo(x,y):c.lineTo(x,y);}
+  for(let x=340;x>=60;x-=3)c.lineTo(x,Y(x)+HW(x));
+  c.closePath();c.fillStyle=INK;c.fill();
+  c.lineCap='round';let n=0,last=-1;
+  hits.forEach((h,i)=>{
+    const x=h[1],y=Y(x); if(t>=h[0]){n++;last=i;}
+    if(i<4&&t>=h[0]&&heal[i]<0.6){c.beginPath();c.moveTo(x-2,y-7);c.lineTo(x+2,y-2);c.lineTo(x-2,y+2);c.lineTo(x+2,y+7);c.strokeStyle=BG;c.lineWidth=2.5;c.stroke();}
+    if(i<4&&heal[i]>=0.6){for(let s=-1;s<=1;s++){const xx=x+s*7,hw=HW(xx)+2.5;seg(c,xx,Y(xx)-hw,xx,Y(xx)+hw,ACC,1.8);}}
+    const fall=sg(t,h[0]-0.06,h[0]);
+    if(fall>0&&t<h[0]){dot(c,x,lerp(-10,150,fall*fall),6,BG);ring(c,x,lerp(-10,150,fall*fall),6,INK,1.6);}
+    else if(t>=h[0]){const q=sg(t,h[0],h[0]+0.09); if(q<1){const bx=x+q*46*(i%2?1:-1),by=150-Math.sin(q*Math.PI*0.6)*(i===4?95:60);dot(c,bx,by,6,BG);ring(c,bx,by,6,INK,1.6);}}
+  });
+  lab(c,24,282,'Blows '+pad(n)+' / 05 · Scars '+pad(heal.filter(h=>h>=0.6).length)+' · Bend '+(last<0?'—':A[last].toFixed(1)+' mm'));
+}
+
+/* 10 This too shall pass */
+function s10(c,t,T){
+  seg(c,0,205,400,205,INK,1.2);
+  const off=(t*700)%35; for(let x=-off;x<=400;x+=35)seg(c,x,205,x,211,INK,1);
+  [[0.25,0],[0.75,1]].forEach(ev=>{
+    const d=((ev[0]-t+1.5)%1)-0.5, x=230+d*700, s=x>=230?1:Math.exp(-(230-x)/75), r=78*s, cy=205-r-1;
+    if(r<0.6||x-r>400)return;
+    if(ev[1]===0){
+      const path=()=>{c.beginPath();for(let i=0;i<28;i++){const an=i*TAU/28+0.2, rr=r*((i&1)?0.6:(0.86+0.14*Math.sin(i*2.3)));const px=x+rr*Math.cos(an),py=cy+rr*Math.sin(an);i?c.lineTo(px,py):c.moveTo(px,py);}c.closePath();};
+      path();c.fillStyle=MARK;c.fill();
+      if(r>10){c.save();path();c.clip();hatch(c,5);c.restore();}
+      path();c.strokeStyle=INK;c.lineWidth=Math.max(0.6,1.8*s);c.lineJoin='miter';c.stroke();
+      if(r>30)lab(c,x,cy-r-8,'Storm','center');
+    } else {
+      dot(c,x,cy,r*0.5,ACC);
+      for(let i=0;i<14;i++){const an=i*TAU/14+T*0.3;seg(c,x+r*0.64*Math.cos(an),cy+r*0.64*Math.sin(an),x+r*Math.cos(an),cy+r*Math.sin(an),ACC,Math.max(0.6,2.4*s));}
+      if(r>30)lab(c,x,cy-r-8,'Joy','center');
+    }
+  });
+  dot(c,230,198,8.5,BG);dot(c,230,198,5.5,INK);
+  seg(c,230,214,230,224,INK,0.8);lab(c,230,230,'Now','center');
+  lab(c,24,282,'Clock speed: constant');
+}
+
+function tagc(c,x,y,s){c.font='500 6.5px "Geist Mono",ui-monospace,monospace';const m=c.measureText(s.toUpperCase()),w=((m&&m.width)||s.length*4.4)+6;c.fillStyle=INK;c.fillRect(x,y-5.5,w,11);lab(c,x+3,y+0.5,s,'left',BG);}
+
+/* 11 I know that I know nothing */
+function s11(c,t,T){
+  const Rs=[16,36,62,96];let R=Rs[0];[[0.2,0.3],[0.45,0.55],[0.7,0.8]].forEach((s,i)=>{R=lerp(R,Rs[i+1],ez(sg(t,s[0],s[1])));});
+  dot(c,200,150,R,MARK);ring(c,200,150,R,ACC,2.5);
+  let edge=0,ins=0;c.textAlign='center';c.textBaseline='middle';
+  for(let i=0;i<120;i++){const x=14+((i*97.3+i*i*13.7)%372), y=22+((i*61.7+i*i*7.9)%246), d=Math.hypot(x-200,y-150);
+    if(d<R-3){ins++;dot(c,x,y,1.7,INK);}
+    else if(d<R+15){edge++;c.font='700 10px "Jura","Helvetica Neue",sans-serif';c.fillStyle=INK;c.fillText('?',x,y);}
+    else{c.font='500 6.5px "Geist Mono",ui-monospace,monospace';c.fillStyle=MUTED;c.fillText('?',x,y);}}
+  if(R>30)tagc(c,200-14,150,'Known');
+  lab(c,24,282,'Known area ×'+pad(Math.round(R*R/256))+' · Answered '+pad(ins)+' · Questions at the edge '+pad(edge));
+}
+
+/* 12 Fear itself */
+function s12(c,t,T){
+  const tt=t*11, X=[110,155,200,245,290];
+  const amp=X.map((x,i)=>6*ez(sg(t,0.15+i*0.035,0.35+i*0.035))*(1-ez(sg(t,0.62+Math.abs(i-2)*0.05,0.72+Math.abs(i-2)*0.05))));
+  const avg=amp.reduce((a,b)=>a+b,0)/5;
+  const Y=x=>170+2.2*avg*Math.sin(Math.PI*(x-70)/260)*Math.sin(tt*9);
+  [70,330].forEach(x=>{c.beginPath();c.moveTo(x,172);c.lineTo(x-10,192);c.lineTo(x+10,192);c.closePath();c.strokeStyle=INK;c.lineWidth=1.2;c.stroke();});
+  c.setLineDash([2,4]);seg(c,70,187,330,187,INK,0.8);c.setLineDash([]);lab(c,318,196,'Breaking point','right');
+  c.beginPath();for(let x=70;x<=330;x+=4){x===70?c.moveTo(x,Y(x)):c.lineTo(x,Y(x));}c.strokeStyle=INK;c.lineWidth=3;c.stroke();
+  X.forEach((x0,i)=>{const x=x0+amp[i]*Math.sin(tt*31+i*2), y=Y(x0)-9;
+    if(amp[i]>1.2){seg(c,x0-15,y-5,x0-15,y+5,INK,0.8);seg(c,x0+15,y-5,x0+15,y+5,INK,0.8);seg(c,x0-19,y-3,x0-19,y+3,INK,0.6);seg(c,x0+19,y-3,x0+19,y+3,INK,0.6);}
+    dot(c,x,y,7,i===2?ACC:INK);});
+  if(t>0.1&&t<0.24&&Math.sin(tt*40)>-0.3){c.font='700 22px "Jura","Helvetica Neue",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=INK;c.fillText('?',76,112);lab(c,76,130,'Rumour','center');}
+  if(t<0.14)lab(c,200,140,'Load: well within limits','center');
+  if(avg>4)lab(c,200,128,'The shaking is the load','center');
+  lab(c,24,282,'Real threat 00 · Shaking '+pad(Math.round(avg*10))+' · Plank at '+pad(Math.round(12+avg/6*84))+' % of limit');
+}
+
+/* 13 Shoulders of giants */
+function s13(c,t,T){
+  const px=200,py=336,R=176,top=py-R;
+  let lift=0;const a=[];for(let j=0;j<4;j++){a[j]=ez(sg(t,0.18+j*0.18,0.28+j*0.18));lift+=a[j];}
+  const h=6+30*lift, th=Math.acos(R/(R+h)), E=[px,top-h];
+  c.beginPath();c.arc(px,py,R,-Math.PI/2-1.45,-Math.PI/2+1.45);c.strokeStyle=INK;c.lineWidth=1;c.stroke();
+  c.beginPath();c.arc(px,py,R,-Math.PI/2-th,-Math.PI/2+th);c.strokeStyle=INK;c.lineWidth=4;c.stroke();
+  lab(c,px,top+16,'In view','center');
+  for(let j=0;j<4;j++){ if(a[j]<=0)continue; const bx=lerp(-70,px-22,a[j]), by=top-30*(j+1);
+    c.fillStyle=BG;c.fillRect(bx,by,44,30);c.strokeStyle=INK;c.lineWidth=1.5;c.strokeRect(bx,by,44,30);lab(c,bx+22,by+15,'Giant_0'+(j+1),'center');}
+  let n=0;
+  [25,40,48,53].forEach(deg=>{[-1,1].forEach(s=>{const ph=s*deg*Math.PI/180, nx=Math.sin(ph), ny=-Math.cos(ph), x=px+(R+10)*nx, y=py+(R+10)*ny;
+    if(Math.abs(ph)<th){n++;c.save();c.translate(x,y);c.rotate(ph);c.beginPath();c.moveTo(0,-8);c.lineTo(6,0);c.lineTo(0,8);c.lineTo(-6,0);c.closePath();c.fillStyle=INK;c.fill();c.restore();}
+    else{c.font='700 12px "Jura","Helvetica Neue",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=MUTED;c.fillText('?',x,y);}});});
+  c.setLineDash([3,4]);
+  [-1,1].forEach(s=>{const tx=px+R*Math.sin(s*th), ty=py-R*Math.cos(s*th);seg(c,E[0],E[1],E[0]+(tx-E[0])*1.3,E[1]+(ty-E[1])*1.3,INK,0.9);});
+  c.setLineDash([]);
+  [-1,1].forEach(s=>{const tx=px+R*Math.sin(s*th), ty=py-R*Math.cos(s*th);dot(c,tx,ty,3,BG);ring(c,tx,ty,3,INK,1.2);});
+  lab(c,px+R*Math.sin(th)+8,py-R*Math.cos(th)+12,'Horizon');
+  dot(c,E[0],E[1],6,ACC);
+  lab(c,24,282,'Dot size 01 (unchanged) · Giants '+pad(Math.floor(lift+0.01))+' / 04 · Horizon '+pad(Math.round(th*180/Math.PI))+'° out · Sees '+pad(n)+' / 08');
+}
+
+/* 14 The map is not the territory */
+function s14(c,t,T){
+  c.strokeStyle=INK;c.lineWidth=1;c.strokeRect(40,36,320,66);tagc(c,40,41.5,'Map');
+  const mx=x=>60+(x-50)*280/300;
+  seg(c,60,72,340,72,INK,1.5);dot(c,60,72,3.5,BG);ring(c,60,72,3.5,INK,1.2);dot(c,340,72,3.5,BG);ring(c,340,72,3.5,INK,1.2);lab(c,60,60,'A','center');lab(c,340,60,'B','center');
+  const g=x=>232-8*Math.sin((x-50)*0.045)-5*Math.sin((x-50)*0.11);
+  c.beginPath();for(let x=50;x<=205;x+=3)x===50?c.moveTo(x,g(x)):c.lineTo(x,g(x));c.lineTo(205,g(205));c.lineTo(205,278);c.lineTo(235,278);c.lineTo(235,g(235));for(let x=235;x<=350;x+=3)c.lineTo(x,g(x));
+  c.strokeStyle=INK;c.lineWidth=1.8;c.lineJoin='miter';c.stroke();
+  lab(c,50,g(50)+14,'A','center');lab(c,350,g(350)+14,'B','center');lab(c,24,262,'Territory');
+  let xw=lerp(50,212,sg(t,0.06,0.38)), yw=g(Math.min(xw,205))-6;
+  if(t>0.38){const f=sg(t,0.38,0.45);xw=lerp(212,220,f);yw=lerp(g(205)-6,272,f*f);}
+  const xm=Math.min(350,50+(162/0.32)*Math.max(0,t-0.06));
+  if(t>=0.72){c.fillStyle=BG;c.fillRect(mx(205),68,mx(235)-mx(205),8);c.beginPath();c.moveTo(mx(205),72);c.lineTo(mx(205),84);c.lineTo(mx(235),84);c.lineTo(mx(235),72);c.strokeStyle=INK;c.lineWidth=1.5;c.stroke();lab(c,mx(220),93,'Hole · added','center');}
+  c.setLineDash([2,4]);seg(c,xw,yw-9,mx(xw),78,INK,0.7);c.setLineDash([]);
+  ring(c,mx(xw),72,5.5,INK,1);dot(c,mx(xm),72,3.6,INK);
+  if(xm>=350)lab(c,332,86,'Map: arrived','right');
+  if(t>0.45)lab(c,244,268,'Ground: in the hole');
+  dot(c,xw,yw,6,ACC);
+  lab(c,24,288,'Map says '+pad(Math.round((xm-50)/3))+' % · Ground says '+pad(Math.round((Math.min(xw,212)-50)/3))+' %');
+}
+
+/* 15 Condemned to repeat it */
+function s15(c,t,T){
+  const cx=190,cy=150,rx=130,ry=82;
+  c.beginPath();c.ellipse(cx,cy,rx,ry,0,0,TAU);c.strokeStyle=INK;c.lineWidth=1.5;c.stroke();
+  c.save();c.beginPath();c.rect(320,137,30,26);c.clip();hatch(c,4);c.restore();c.strokeStyle=INK;c.lineWidth=1.5;c.beginPath();c.moveTo(320,137);c.lineTo(350,137);c.lineTo(350,163);c.lineTo(320,163);c.stroke();lab(c,356,150,'Pit');
+  seg(c,52,150,68,150,INK,1.5);lab(c,74,150,'Start');
+  const lap=Math.min(2,Math.floor(t/0.3)), p=t<0.9?(t-lap*0.3)/0.3:1;
+  let a,out=0,inn=0;
+  if(lap<2){ if(p<0.45)a=p/0.45*0.5; else if(p<0.65){a=0.5;out=Math.sin(Math.PI*(p-0.45)/0.2)*22;} else a=0.5+(p-0.65)/0.35*0.5; }
+  else{a=p;}
+  const pos=(a,inn)=>{const th=Math.PI+TAU*a;return [cx+(rx-inn)*Math.cos(th),cy+(ry-inn*0.6)*Math.sin(th)];};
+  const bul=a=>26*Math.exp(-Math.pow((a-0.5)/0.07,2));
+  if(lap===2){inn=bul(a);if(a>0.3){c.beginPath();for(let s=0.3;s<=Math.min(a,0.72);s+=0.01){const q=pos(s,bul(s));s===0.3?c.moveTo(q[0],q[1]):c.lineTo(q[0],q[1]);}c.setLineDash([2,3]);c.strokeStyle=INK;c.lineWidth=1;c.stroke();c.setLineDash([]);}}
+  if(t>=0.5){const m=pos(0.4,0), m2=pos(0.4,-18);seg(c,m[0],m[1],m2[0],m2[1],INK,1.5);tagc(c,m2[0]-2,m2[1]-6,'Pit ahead');}
+  const q=pos(a,inn);
+  const falls=(t>=0.135?1:0)+(t>=0.435?1:0);
+  if(out>2)lab(c,335,128,'Fell in','center');
+  if(lap===2&&a>0.42&&a<0.6)lab(c,280,150,'Steers around','right');
+  dot(c,q[0]+out,q[1],6,ACC);
+  lab(c,24,282,'Lap '+pad(lap+1)+' / 03 · Falls '+pad(falls)+' · Records kept '+(t>=0.5?'01':'00'));
+}
+
+/* 16 Whole greater than the sum of its parts */
+function s16(c,t,T){
+  const tt=t*10;c.lineCap='butt';
+  seg(c,20,230,380,230,INK,1.2);
+  const m=ez(sg(t,0.3,0.52)), roll=ez(sg(t,0.56,0.92)), Cx=80+roll*240, Cy=200, rot=roll*240/30;
+  const rock=i=>(1-m)*0.2*Math.sin(tt*5+i*1.7)*Math.max(0,Math.sin(tt*0.9+i));
+  const put=(sx,sy,sr,fn)=>{c.save();c.translate(lerp(sx,Cx,m),lerp(sy,Cy,m));c.rotate(lerp(sr,rot,m));fn();c.restore();};
+  for(let k=0;k<4;k++){
+    put([60,150,240,330][k],200,Math.PI/4-k*Math.PI/2+rock(k),()=>{c.beginPath();c.arc(0,0,30,k*Math.PI/2+0.07,(k+1)*Math.PI/2-0.07);c.strokeStyle=INK;c.lineWidth=3.5;c.stroke();});
+    put([95,122,196,272][k],228,-(k*Math.PI/2+Math.PI/4),()=>{c.rotate(k*Math.PI/2+Math.PI/4);seg(c,5,0,28,0,INK,2);});
+  }
+  put(300,225,0,()=>{dot(c,0,0,5,ACC);});
+  if(t<0.3){lab(c,200,160,'Pushed · they only rock','center');}
+  if(roll>0&&roll<1){c.setLineDash([2,4]);seg(c,80,246,Cx,246,INK,0.8);c.setLineDash([]);}
+  if(roll>=1)lab(c,200,150,'Rolling belongs to the arrangement','center');
+  lab(c,24,282,'Parts 09 · Arranged: '+(m>=1?'yes':'no')+' · Distance rolled '+pad(Math.round(roll*240)));
+}
+
+/* 17 Be water */
+function s17(c,t,T){
+  c.lineCap='butt';
+  lab(c,24,52,'Block');lab(c,24,172,'Water');
+  seg(c,20,120,380,120,INK,1.2);
+  c.save();c.beginPath();c.rect(300,58,8,50);c.clip();hatch(c,4);c.restore();c.strokeStyle=INK;c.lineWidth=1.5;c.strokeRect(300,58,8,50);lab(c,314,114,'Slit');
+  const bp=sg(t,0.05,0.25), bx=lerp(40,263,bp*bp);
+  c.save();c.beginPath();c.rect(bx,84,36,36);c.clip();hatch(c,5);c.restore();c.strokeStyle=INK;c.lineWidth=1.8;c.strokeRect(bx,84,36,36);
+  if(t>=0.25){c.beginPath();c.moveTo(bx+36,92);c.lineTo(bx+22,98);c.lineTo(bx+28,106);c.lineTo(bx+12,112);c.moveTo(bx+22,98);c.lineTo(bx+16,88);c.strokeStyle=BG;c.lineWidth=3;c.stroke();c.strokeStyle=INK;c.lineWidth=0.8;c.stroke();lab(c,bx+18,131,'Rigid · stopped','center');}
+  seg(c,20,262,380,262,INK,1.2);
+  const f1=ez(sg(t,0.02,0.12))*(1-ez(sg(t,0.3,0.45))), f2=ez(sg(t,0.3,0.45))*(1-ez(sg(t,0.6,0.8))), f3=ez(sg(t,0.6,0.8));
+  c.fillStyle=ACC;
+  if(f1>0)c.fillRect(57,262-32*f1,58,32*f1);
+  if(f2>0)c.fillRect(169,262-74*f2,22,74*f2);
+  if(f3>0){c.beginPath();c.ellipse(326,262,44*Math.min(1,0.25+f3),22*f3,0,Math.PI,TAU);c.fill();}
+  c.strokeStyle=ACC;c.lineWidth=3;
+  if(t>0.02&&t<0.12){seg(c,86,150,86,262-32*f1,ACC,3);}
+  if(t>0.3&&t<0.45){c.beginPath();c.moveTo(112,234);c.quadraticCurveTo(150,140,180,190);c.stroke();}
+  if(t>0.6&&t<0.8){c.beginPath();c.moveTo(190,190);c.quadraticCurveTo(214,168,232,259);c.lineTo(292,259);c.stroke();}
+  c.strokeStyle=INK;c.lineWidth=2;
+  c.beginPath();c.moveTo(56,228);c.lineTo(56,262);c.lineTo(116,262);c.lineTo(116,228);c.stroke();
+  c.beginPath();c.moveTo(168,184);c.lineTo(168,262);c.lineTo(192,262);c.lineTo(192,184);c.stroke();
+  c.save();c.beginPath();c.rect(262,196,8,54);c.clip();hatch(c,4);c.restore();c.lineWidth=1.5;c.strokeRect(262,196,8,54);
+  if(t>0.12&&t<0.3)lab(c,86,218,'Becomes the cup','center');
+  if(t>0.45&&t<0.6)lab(c,180,174,'Becomes the bottle','center');
+  if(t>0.8)lab(c,326,230,'Through, and whole','center');
+  lab(c,24,282,'Water shape: '+(t<0.3?'cup':t<0.6?'bottle':t<0.8?'stream':'pool')+' · Block: '+(t<0.25?'moving':'stopped at the wall'));
+}
+
+/* 18 Less is more */
+function s18(c,t,T){
+  const N=28, removed=Math.floor(sg(t,0.15,0.7)*N+1e-6);
+  const rnd=(i,k)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v);};
+  const words=['New','Sale','Info','Note','→ →','Look','More','No. 7'];
+  for(let i=removed;i<N;i++){
+    let x=24+rnd(i,1)*330, y=34+rnd(i,2)*210;const w=18+rnd(i,3)*44, h=10+rnd(i,4)*34;
+    if(Math.abs(x+w/2-238)<w/2+13&&Math.abs(y+h/2-168)<h/2+13)x-=70;
+    c.strokeStyle=INK;c.lineWidth=1.3;
+    switch(i%6){
+      case 0:c.strokeRect(x,y,w,h);break;
+      case 1:c.save();c.beginPath();c.rect(x,y,w,h);c.clip();hatch(c,5);c.restore();c.strokeRect(x,y,w,h);break;
+      case 2:seg(c,x,y,x+(rnd(i,5)-0.5)*170,y+(rnd(i,6)-0.5)*90,INK,1.3);break;
+      case 3:dot(c,x,y,7+rnd(i,5)*8,MARK);ring(c,x,y,7+rnd(i,5)*8,INK,1.3);break;
+      case 4:lab(c,x,y,words[i%8]);seg(c,x,y+6,x+30,y+6,INK,0.8);break;
+      case 5:tagc(c,x,y,words[(i+3)%8]);break;
+    }
+  }
+  dot(c,238,168,9,ACC);
+  if(removed>=N)lab(c,238,190,'Unchanged since the start','center');
+  lab(c,24,282,'Elements '+pad(N-removed+1)+' · The mark is 1 of '+pad(N-removed+1));
+}
+
+/* 19 Die a hero, or become the villain */
+function s19(c,t,T){
+  const yA=100,yB=192, sp=428;
+  c.setLineDash([2,4]);seg(c,40,yA,360,yA,INK,0.7);seg(c,40,yB,360,yB,INK,0.7);c.setLineDash([]);
+  lab(c,40,yA-26,'Life_A');lab(c,40,yB-32,'Life_B');
+  const xA=Math.min(150,60+sp*Math.max(0,t-0.04)), xB=Math.min(340,60+sp*Math.max(0,t-0.04));
+  if(t>=0.25){seg(c,167,yA-18,167,yA+18,INK,2.5);lab(c,176,yA-12,'Ends here · stays round');}
+  dot(c,xA,yA,12,BG);ring(c,xA,yA,12,INK,2);
+  const ticks=[175,205,235,265,295,325];let k=0;
+  ticks.forEach((x,j)=>{seg(c,x,yB+26,x,yB+33,INK,1);lab(c,x,yB+40,pad(j+1),'center');if(xB>=x)k++;});
+  lab(c,175,yB+52,'Hard choices →');
+  c.fillStyle=ACC;
+  for(let s=0;s<k*2;s++){const an=s*2.399-1;c.beginPath();c.moveTo(xB+11*Math.cos(an-0.24),yB+11*Math.sin(an-0.24));c.lineTo(xB+22*Math.cos(an),yB+22*Math.sin(an));c.lineTo(xB+11*Math.cos(an+0.24),yB+11*Math.sin(an+0.24));c.closePath();c.fill();}
+  dot(c,xB,yB,12,ACC);
+  if(xB>=340)lab(c,352,yB-32,'Same shape · longer road','right');
+  lab(c,24,282,'Life_A: remembered as it was · Life_B: choices '+pad(k)+' / 06 · spikes '+pad(k*2));
+}
+
+/* 20 Box of chocolates */
+function s20(c,t,T){
+  const lap=Math.floor(T/11+1e-6), closed=t>=0.84;let n=0;
+  const names=['Ring','Square','Triangle','Cross','Diamond','Empty'];
+  for(let i=0;i<6;i++){
+    const x=45+i*62, o=closed?0:(t>=0.14+i*0.11?1:0), kind=(i*5+lap)%6; if(o)n++;
+    c.fillStyle=BG;c.fillRect(x-20,140,40,32);c.strokeStyle=INK;c.lineWidth=1.5;c.strokeRect(x-20,140,40,32);
+    c.save();c.translate(x,135);if(o){c.translate(-16,-30);c.rotate(-0.55);}
+    c.fillStyle=BG;c.fillRect(-22,-5,44,10);c.save();c.beginPath();c.rect(-22,-5,44,10);c.clip();hatch(c,4);c.restore();c.strokeRect(-22,-5,44,10);c.restore();
+    if(o){const y=120;c.strokeStyle=INK;c.lineWidth=1.8;
+      if(kind===0)ring(c,x,y,8,INK,1.8);
+      else if(kind===1){c.fillStyle=INK;c.fillRect(x-7,y-7,14,14);}
+      else if(kind===2){c.beginPath();c.moveTo(x,y-9);c.lineTo(x+9,y+7);c.lineTo(x-9,y+7);c.closePath();c.stroke();}
+      else if(kind===3){seg(c,x-7,y-7,x+7,y+7,INK,2.2);seg(c,x-7,y+7,x+7,y-7,INK,2.2);}
+      else if(kind===4){const dm=()=>{c.beginPath();c.moveTo(x,y-10);c.lineTo(x+8,y);c.lineTo(x,y+10);c.lineTo(x-8,y);c.closePath();};c.save();dm();c.clip();hatch(c,3);c.restore();dm();c.strokeStyle=INK;c.lineWidth=1.8;c.stroke();}
+      lab(c,x,186,names[kind],'center');
+    } else {c.font='700 13px "Jura","Helvetica Neue",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=INK;c.fillText('?',x,157);lab(c,x,186,'Box_0'+(i+1),'center',MUTED);}
+  }
+  if(t>0.08&&!closed){const cur=Math.min(5,Math.max(0,Math.floor((t-0.08)/0.11))), x=45+cur*62;seg(c,x,212,x,198,INK,1);dot(c,x,220,6,ACC);lab(c,x,234,'Choosing','center');}
+  if(closed)lab(c,200,220,'Closed · shuffled for the next round','center');
+  lab(c,24,282,'Round '+pad(lap+1)+' · Opened '+pad(n)+' / 06 · Predicted from outside 00');
+}
+
+/* 21 To be is to be perceived */
+function s21(c,t,T){
+  const tt=t*12, X=[70,135,200,265,330], god=t>=0.6;
+  seg(c,24,215,376,215,INK,1.2);
+  const aim=200+150*Math.sin(tt*0.75), D=[200,268], ang=Math.atan2(215-22-D[1],aim-D[0]), half=0.2;
+  if(god){dot(c,200,42,11,BG);ring(c,200,42,11,INK,1.5);dot(c,200,46,4,INK);seg(c,193,51,26,214,INK,0.7);seg(c,207,51,374,214,INK,0.7);lab(c,216,40,'Constant observer');}
+  let n=0;
+  X.forEach((x,i)=>{const a=Math.atan2(215-12-D[1],x-D[0]), seen=Math.abs(a-ang)<half; if(seen)n++;
+    const solid=seen||god; c.setLineDash(solid?[]:[2,3]);c.strokeStyle=solid?INK:MUTED;c.lineWidth=solid?1.8:0.9;c.fillStyle=MARK;
+    c.beginPath();
+    if(i===0)c.rect(x-11,193,22,22);else if(i===1){c.moveTo(x,190);c.lineTo(x+13,215);c.lineTo(x-13,215);c.closePath();}
+    else if(i===2)c.arc(x,203,12,0,TAU);else if(i===3)c.rect(x-7,181,14,34);else{c.moveTo(x,189);c.lineTo(x+11,202);c.lineTo(x,215);c.lineTo(x-11,202);c.closePath();}
+    if(solid)c.fill();c.stroke();c.setLineDash([]);
+    if(!solid)lab(c,x,176,'?','center',MUTED);});
+  c.setLineDash([3,4]);seg(c,D[0],D[1],D[0]+130*Math.cos(ang-half),D[1]+130*Math.sin(ang-half),INK,0.9);seg(c,D[0],D[1],D[0]+130*Math.cos(ang+half),D[1]+130*Math.sin(ang+half),INK,0.9);c.setLineDash([]);
+  dot(c,D[0],D[1],7,ACC);
+  if(!god&&t>0.2)lab(c,200,120,'Outside the gaze: do they still exist?','center');
+  if(t>=0.8)lab(c,200,120,'Nothing is ever unperceived','center');
+  lab(c,24,288,'Seen by the dot '+pad(n)+' / 05 · Seen by someone '+pad(god?5:n)+' / 05');
+}
+
+/* 22 Existence precedes essence */
+function s22(c,t,T){
+  lab(c,24,48,'A made thing');lab(c,24,168,'A person');
+  const knife=()=>{c.beginPath();c.moveTo(110,96);c.lineTo(205,96);c.lineTo(205,88);c.lineTo(300,96);c.quadraticCurveTo(310,100,300,104);c.lineTo(205,112);c.lineTo(205,104);c.lineTo(110,104);c.closePath();};
+  if(t>0.02){c.setLineDash([3,3]);knife();c.strokeStyle=INK;c.lineWidth=0.9;c.stroke();c.setLineDash([]);lab(c,110,76,'Plan · purpose: to cut');}
+  const b=sg(t,0.15,0.4);
+  if(b>0){c.save();c.beginPath();c.rect(100,80,220*b,40);c.clip();knife();c.fillStyle=MARK;c.fill();c.save();knife();c.clip();hatch(c,5);c.restore();knife();c.strokeStyle=INK;c.lineWidth=2;c.stroke();c.restore();}
+  if(b>=1)lab(c,110,128,'Built to match · essence came first');
+  seg(c,24,146,376,146,INK,0.6);
+  const W=[[110,225],[160,190],[225,205],[285,185],[302,238],[215,258],[140,252],[110,225]];
+  const q=sg(t,0.5,0.9)*7, k=Math.min(6,Math.floor(q)), f=Math.min(1,q-k);
+  if(t>=0.42){
+    if(t>=0.9){c.beginPath();W.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath();c.fillStyle=MARK;c.fill();}
+    for(let i=1;i<=k&&i<7;i++){const p=W[i], an=Math.atan2(p[1]-W[i-1][1],p[0]-W[i-1][0])+(i&1?0.9:-0.9);c.setLineDash([2,3]);seg(c,p[0],p[1],p[0]+20*Math.cos(an),p[1]+20*Math.sin(an),MUTED,0.9);c.setLineDash([]);}
+    c.beginPath();c.moveTo(W[0][0],W[0][1]);for(let i=1;i<=k;i++)c.lineTo(W[i][0],W[i][1]);
+    const cur=q>=7?W[7]:[lerp(W[k][0],W[k+1][0],f),lerp(W[k][1],W[k+1][1],f)];c.lineTo(cur[0],cur[1]);c.strokeStyle=INK;c.lineWidth=2;c.lineJoin='round';c.stroke();
+    dot(c,cur[0],cur[1],7,ACC);
+    if(t<0.5)lab(c,128,225,'No plan · no outline');
+    if(t>=0.9)lab(c,212,224,'Outline: its own','center');
+  }
+  lab(c,24,288,'Knife: defined before it existed · Dot: choices made '+pad(t<0.5?0:Math.min(7,Math.floor(q)+ (q>=7?0:1)))+' / 07');
+}
+
+/* 23 The abyss stares back */
+function s23(c,t,T){
+  const tt=t*11, d=ez(sg(t,0.5,0.9));
+  const blob=()=>{c.beginPath();for(let j=0;j<=80;j++){const a=j*TAU/80, r=66+8*Math.sin(3*a+tt*0.4)+5*Math.sin(5*a-tt*0.3);const x=290+r*Math.cos(a),y=150+r*0.95*Math.sin(a);j?c.lineTo(x,y):c.moveTo(x,y);}c.closePath();};
+  blob();c.fillStyle=INK;c.fill();
+  lab(c,290,236,'Abyss','center');
+  if(t>0.08){c.setLineDash([3,4]);seg(c,104,146,226,146,INK,0.9);c.setLineDash([]);lab(c,165,138,'Looking →','center');}
+  if(t>=0.4){dot(c,262,150,13,BG);ring(c,262,150,13,INK,1.5);dot(c,256,150,5,INK);c.setLineDash([3,4]);seg(c,248,156,106,156,INK,0.9);c.setLineDash([]);lab(c,165,166,'← Looking back','center');}
+  dot(c,90,150,14,ACC);
+  if(d>0){c.save();c.beginPath();c.arc(90,150,14,0,TAU);c.clip();c.fillStyle=INK;c.fillRect(104-28*d,130,30,40);c.restore();ring(c,90,150,14,INK,1);}
+  lab(c,90,178,'Observer','center');
+  if(t>=0.9)lab(c,165,110,'Nothing attacked it','center');
+  lab(c,24,288,'Time spent looking '+(Math.max(0,t-0.08)*11).toFixed(1).padStart(4,'0')+' s · Observer darkened '+pad(Math.round(d*100))+' %');
+}
+
+/* 24 A why can bear almost any how */
+function s24(c,t,T){
+  const tt=t*11;
+  lab(c,24,58,'No why');lab(c,24,164,'A why');
+  seg(c,24,118,376,118,INK,1.2);seg(c,24,224,376,224,INK,1.2);
+  const carrier=(x,gy,sq)=>{const ry=7*(1-0.45*sq);
+    c.beginPath();c.ellipse(x,gy-ry,7+2*sq,ry,0,0,TAU);c.fillStyle=INK;c.fill();
+    const by=gy-2*ry-24;c.fillStyle=BG;c.fillRect(x-12,by,24,24);c.save();c.beginPath();c.rect(x-12,by,24,24);c.clip();hatch(c,4);c.restore();c.strokeStyle=INK;c.lineWidth=1.5;c.strokeRect(x-12,by,24,24);
+    tagc(c,x+16,by+6,'Load 40');};
+  const xB=lerp(50,322,ez(sg(t,0.05,0.85))), xA=50+100*Math.tanh((xB-50)/100), sq=ez(sg(xA,95,146));
+  carrier(xA,118,sq);
+  if(t>0.55)lab(c,xA,134,'Stops here','center');
+  c.setLineDash([3,4]);seg(c,xB+9,217,340,217,INK,0.9);c.setLineDash([]);
+  dot(c,348,217,7,ACC);lab(c,348,238,'Why','center');
+  carrier(xB,224,0.12+0.08*Math.sin(tt*6));
+  if(t>=0.85)lab(c,200,250,'Same load, carried the whole way','center');
+  lab(c,24,288,'Load: 40 and 40 · Distance without a why '+pad(Math.round(xA-50))+' · with a why '+pad(Math.round(xB-50)));
+}
+
+/* 25 We are what we repeatedly do */
+function s25(c,t,T){
+  const k=Math.min(5,Math.floor(t*6)), u=t*6-k, A=[36,24,14,7,3,0];
+  const mean=x=>150+30*Math.sin((x-40)/320*Math.PI*1.5);
+  const push=u2=>32*Math.sin(Math.PI*sg(u2,0.3,0.8));
+  const path=(j,x,uu)=>mean(x)+A[j]*Math.sin(x*0.045+j*2.1)+A[j]*0.5*Math.sin(x*0.11+j)-(j===5?push(uu):0);
+  if(k>=1){c.beginPath();for(let x=40;x<=360;x+=5)x===40?c.moveTo(x,mean(x)):c.lineTo(x,mean(x));c.strokeStyle=MARK;c.lineWidth=3+k*3.4;c.lineCap='round';c.stroke();c.lineCap='butt';lab(c,362,mean(360)-16,'Groove','right');}
+  for(let j=0;j<k;j++){c.beginPath();for(let x=40;x<=360;x+=5){const y=path(j,x,(x-40)/320);x===40?c.moveTo(x,y):c.lineTo(x,y);}c.strokeStyle=INK;c.lineWidth=0.8;c.stroke();}
+  const xc=40+320*u;c.beginPath();for(let x=40;x<=xc;x+=4){const y=path(k,x,(x-40)/320);x===40?c.moveTo(x,y):c.lineTo(x,y);}c.strokeStyle=INK;c.lineWidth=1.6;c.stroke();
+  const yc=path(k,xc,u);
+  if(k===5&&u>0.3&&u<0.55){seg(c,xc,yc+34,xc,yc+14,INK,1.2);seg(c,xc-4,yc+19,xc,yc+13,INK,1.2);seg(c,xc+4,yc+19,xc,yc+13,INK,1.2);lab(c,xc+8,yc+30,'Pushed aside');}
+  if(k===5&&u>0.8)lab(c,xc-10,yc-14,'Slides back in','right');
+  seg(c,40,60,40,240,INK,0.6);seg(c,360,60,360,240,INK,0.6);lab(c,40,50,'Start','center');
+  dot(c,xc,yc,6.5,ACC);
+  lab(c,24,288,'Crossing '+pad(k+1)+' / 06 · Groove depth '+pad(k)+' · Off the groove by '+pad(Math.round(Math.abs(yc-mean(xc)))));
+}
+
+/* 26 Know thyself */
+function s26(c,t,T){
+  const cx=200,cy=150,ky=0.8, sw=sg(t,0.04,0.55), q=ez(sg(t,0.65,0.9));
+  let n=0;
+  for(let j=0;j<8;j++){const an=j*TAU/8+0.3, r=78+(j%3)*24, x=cx+r*Math.cos(an-Math.PI/2), y=cy+r*ky*Math.sin(an-Math.PI/2), m=(an/TAU)<sw; if(m)n++;
+    c.setLineDash(m?[]:[2,3]);c.strokeStyle=m?INK:MUTED;c.lineWidth=m?1.6:0.9;c.fillStyle=MARK;c.beginPath();
+    if(j%3===0)c.rect(x-8,y-8,16,16);else if(j%3===1){c.moveTo(x,y-10);c.lineTo(x+10,y+8);c.lineTo(x-10,y+8);c.closePath();}else c.arc(x,y,9,0,TAU);
+    if(m)c.fill();c.stroke();c.setLineDash([]);if(m)tagc(c,x+12,y-12,'Mapped');}
+  const ba=sw*TAU-Math.PI/2, r1=lerp(150,22,q);
+  if(t>0.04&&(sw<1||q>0)&&q<1){const a=q>0?-Math.PI/2+q*TAU*2:ba;seg(c,cx+22*Math.cos(a),cy+22*ky*Math.sin(a),cx+r1*Math.cos(a),cy+r1*ky*Math.sin(a),INK,1.2);}
+  c.beginPath();c.ellipse(cx,cy,22,22*ky,0,0,TAU);
+  if(q>=1){c.fillStyle=MARK;c.fill();c.strokeStyle=INK;c.lineWidth=1.8;c.stroke();tagc(c,cx+26,cy-22,'Mapped last');}
+  else{c.setLineDash([2,3]);c.strokeStyle=INK;c.lineWidth=1;c.stroke();c.setLineDash([]);if(sw>=1)lab(c,cx,cy+30,'Blind spot','center');}
+  dot(c,cx,cy,7,ACC);
+  lab(c,24,288,'World mapped '+pad(n)+' / 08 · Self mapped '+(q>=1?'01':'00')+' / 01');
+}
+
+/* 27 Whereof one cannot speak */
+function s27(c,t,T){
+  c.beginPath();for(let x=30;x<=230;x+=20){c.moveTo(x,40);c.lineTo(x,250);}for(let y=40;y<=250;y+=21){c.moveTo(30,y);c.lineTo(230,y);}c.strokeStyle=INK;c.lineWidth=0.45;c.stroke();
+  seg(c,230,30,230,260,INK,1.8);lab(c,226,268,'Limit of language','right');lab(c,36,32,'Language');
+  [[318,105,46,30],[322,205,38,26]].forEach(e=>{c.beginPath();c.ellipse(e[0],e[1],e[2],e[3],0.3,0,TAU);c.fillStyle=MARK;c.fill();});
+  const things=[[80,92],[160,155],[92,210]];
+  things.forEach((p,i)=>{c.strokeStyle=INK;c.lineWidth=1.6;c.beginPath();if(i===0)c.rect(p[0]-9,p[1]-9,18,18);else if(i===1){c.moveTo(p[0],p[1]-11);c.lineTo(p[0]+11,p[1]+8);c.lineTo(p[0]-11,p[1]+8);c.closePath();}else c.arc(p[0],p[1],10,0,TAU);c.stroke();
+    if(t>=0.1+i*0.1)tagc(c,p[0]+13,p[1]-13,['Square','Triangle','Circle'][i]);});
+  const K=[[0,50,150],[0.1,68,104],[0.2,148,168],[0.3,80,222],[0.45,268,122],[0.62,274,214],[0.8,258,160],[1,258,160]];
+  let j=0;while(j<K.length-2&&t>=K[j+1][0])j++;const f=ez(sg(t,K[j][0],K[j+1][0]));const D=[lerp(K[j][1],K[j+1][1],f),lerp(K[j][2],K[j+1][2],f)];
+  let fell=0;
+  [[0.48,296,92,'Name?'],[0.65,300,196,'Name?']].forEach(a=>{ if(t<a[0])return; const g=sg(t,a[0]+0.03,a[0]+0.14); if(g>=1){fell++;return;}
+    c.save();c.translate(a[1]+10*g,a[2]+190*g*g);c.rotate(g*1.4);tagc(c,0,0,a[3]);c.restore();});
+  if(t>=0.8){lab(c,D[0],D[1]+16,'Silence','center');lab(c,320,150,'Still there','center');}
+  dot(c,D[0],D[1],6.5,ACC);
+  lab(c,24,288,'Names that held '+pad(Math.min(3,Math.max(0,Math.floor((t-0.1)/0.1)+1)))+' · Names that fell '+pad(fell)+' · Beyond the limit: 02 things');
+}
+
+/* 28 Occam's razor */
+function s28(c,t,T){
+  const N=[6,-8,5,-6,9,-4], line=x=>232-0.45*(x-60), X=i=>60+i*40;
+  const lag=x=>{const u=(x-60)/40;let s=0;for(let i=0;i<6;i++){let L=1;for(let m=0;m<6;m++)if(m!==i)L*=(u-m)/(i-m);s+=N[i]*L;}return s;};
+  const M=[x=>line(x), x=>line(x)+0.0007*(x-160)*(x-160)-5, x=>line(x)+lag(x)];
+  const names=['Straight line · 2 assumptions','Curve · 3 assumptions','Wiggle · 6 assumptions'], show=[0.12,0.18,0.24], cut=t>=0.75;
+  seg(c,40,250,370,250,INK,0.8);seg(c,40,40,40,250,INK,0.8);
+  c.save();c.beginPath();c.rect(40,24,340,226);c.clip();
+  M.forEach((m,i)=>{ if(t<show[i])return; const dead=cut&&i>0;
+    c.beginPath();for(let x=44;x<=366;x+=3){const y=m(x);x===44?c.moveTo(x,y):c.lineTo(x,y);}
+    c.setLineDash(dead?[2,4]:[]);c.strokeStyle=dead?MUTED:INK;c.lineWidth=i===0?2.2:1.2;c.stroke();c.setLineDash([]);});
+  c.restore();
+  for(let i=0;i<6;i++){dot(c,X(i),line(X(i))+N[i],4,BG);ring(c,X(i),line(X(i))+N[i],4,INK,1.5);}
+  const NEW=[[2.5,3],[5.5,-5],[6.1,4]];let nn=0;const miss=[0,0,0];
+  NEW.forEach((p,i)=>{ if(t<0.4+i*0.1)return; nn++; const x=X(p[0]), y=line(x)+p[1]; dot(c,x,y,5,ACC); M.forEach((m,mi)=>miss[mi]+=Math.abs(m(x)-y)); });
+  M.forEach((m,i)=>{ if(t>=show[i])lab(c,52,36+i*11,names[i]+(nn?' · average miss '+(miss[i]/nn>99?'99+':pad(Math.round(miss[i]/nn))):''),'left',cut&&i>0?MUTED:INK); });
+  if(cut){seg(c,150,116,330,196,INK,1.5);lab(c,334,200,'Razor');}
+  lab(c,24,288,'Observations 06 · New evidence '+pad(nn)+' / 03 · Stories still standing '+(cut?'01':pad([0.12,0.18,0.24].filter(s=>t>=s).length)));
+}
+
+/* 29 As simple as possible, but not simpler */
+function s29(c,t,T){
+  const R=26, gy=222, st=t<0.8?Math.floor(t/0.16):5, u=t<0.8?(t-st*0.16)/0.16:1;
+  seg(c,24,gy,376,gy,INK,1.2);
+  const names=['Ornate','Plain','Bare ring','Hexagon','Triangle','Bare ring'], rolls=['yes','yes','yes','barely','no','yes'];
+  function poly(n,theta,x0){const step=TAU/n, k=Math.floor(theta/step+0.5), al=theta-k*step, s=2*R*Math.sin(Math.PI/n), x=x0+k*s+R*Math.sin(al), y=gy-R*Math.cos(al);
+    c.beginPath();for(let i=0;i<n;i++){const a=theta+i*step+Math.PI/2+Math.PI/n;const px=x+R*Math.cos(a),py=y+R*Math.sin(a);i?c.lineTo(px,py):c.moveTo(px,py);}c.closePath();c.strokeStyle=ACC;c.lineWidth=3;c.lineJoin='miter';c.stroke();return x;}
+  let x=60;
+  if(st<=2||st===5){const uu=st===5?0.5:u;x=60+280*uu;const rot=280*uu/R, y=gy-R;
+    c.save();c.translate(x,y);c.rotate(rot);
+    if(st===0){for(let i=0;i<8;i++){const a=i*TAU/8;seg(c,5*Math.cos(a),5*Math.sin(a),(R-2)*Math.cos(a),(R-2)*Math.sin(a),INK,1);dot(c,(R+5)*Math.cos(a+0.39),(R+5)*Math.sin(a+0.39),2.4,INK);}ring(c,0,0,R-6,INK,0.8);ring(c,0,0,9,INK,0.8);dot(c,0,0,4,INK);}
+    if(st===1){for(let i=0;i<4;i++){const a=i*TAU/4;seg(c,0,0,(R-2)*Math.cos(a),(R-2)*Math.sin(a),INK,1.2);}dot(c,0,0,3,INK);}
+    ring(c,0,0,R,ACC,3);c.restore();
+    if(st===5){seg(c,x,gy+8,x,gy+22,INK,1.2);lab(c,x,gy+30,'Stop here','center');}
+  } else if(st===3){x=poly(6,ez(u)*TAU*0.62*(1+0.06*Math.sin(u*40)),60);}
+  else {x=poly(3,0.42*Math.sin(u*14)*Math.exp(-u*2.2),80);if(u>0.6)lab(c,x,gy-2*R-10,'Too simple · it does not roll','center');}
+  ['Ornate','Plain','Bare ring','Hexagon','Triangle'].forEach((nm,i)=>{const bx=44+i*66;c.strokeStyle=INK;c.lineWidth=1;const on=(st===5?2:st)===i;
+    if(on)tagc(c,bx,62,nm);else lab(c,bx+3,62.5,nm,'left',MUTED);});
+  seg(c,44,74,356,74,INK,0.6);lab(c,44,84,'← more parts');lab(c,356,84,'fewer parts →','right');
+  lab(c,24,288,'Stage: '+names[st]+' · Rolls: '+rolls[st]+' · Distance '+pad(Math.round(x-60)));
+}
+
+/* 30 Correlation is not causation */
+function s30(c,t,T){
+  const tt=t*12, s=0.5+0.32*Math.sin(tt*1.5)+0.08*Math.sin(tt*3.7);
+  const pA=t>=0.3&&t<0.55, pC=t>=0.75&&t<0.97, showC=t>=0.6;
+  const s2=lerp(s,0.25,ez(sg(t,0.3,0.36))*(1-ez(sg(t,0.52,0.58)))), C=pC?lerp(s,1,ez(sg(t,0.75,0.8))):s2, A=pA?lerp(s2,1,ez(sg(t,0.3,0.36))):C, B=C;
+  const bar=(y,v,name,hid)=>{lab(c,104,y+8,name,'right');
+    if(hid){c.setLineDash([3,3]);c.strokeStyle=MUTED;c.lineWidth=1;c.strokeRect(112,y,220,16);c.setLineDash([]);lab(c,222,y+8,'?','center',MUTED);return;}
+    c.save();c.beginPath();c.rect(112,y,220*v,16);c.clip();hatch(c,4);c.restore();c.strokeStyle=INK;c.lineWidth=1.5;c.strokeRect(112,y,220*v,16);c.setLineDash([2,4]);seg(c,332,y-3,332,y+19,INK,0.7);c.setLineDash([]);};
+  bar(70,A,'Ice cream sales');bar(120,B,'Sunburns');bar(210,C,'Sunshine',!showC);
+  if(showC){[70,120].forEach((y,i)=>{const x=126+i*26;seg(c,x,208,x,y+20,INK,1);seg(c,x-4,y+26,x,y+20,INK,1);seg(c,x+4,y+26,x,y+20,INK,1);});lab(c,170,180,'Drives both');}
+  if(pA){dot(c,112+220*A+10,78,7,ACC);lab(c,222,56,'Pushed up by hand','center');lab(c,222,150,'Does not follow','center');}
+  else if(pC){dot(c,112+220*C+10,218,7,ACC);lab(c,222,240,'Pushed up by hand','center');lab(c,222,150,'Both follow','center');}
+  else {dot(c,60,250,7,ACC);if(t<0.3)lab(c,222,150,'They move together','center');}
+  lab(c,24,288,'Ice cream '+pad(Math.round(A*99))+' · Sunburns '+pad(Math.round(B*99))+' · Pushing: '+(pA?'ice cream':pC?'sunshine':'nothing'));
+}
+
+/* 31 No man is an island */
+function s31(c,t,T){
+  const tt=t*11, e=ez(sg(t,0.68,0.8));
+  const g=x=>262-(70*Math.exp(-Math.pow((x-80)/26,2))+92*Math.exp(-Math.pow((x-165)/30,2))+78*Math.exp(-Math.pow((x-250)/24,2))+60*Math.exp(-Math.pow((x-330)/22,2))+22)+22*e*Math.exp(-Math.pow((x-266)/9,2));
+  const L=lerp(196,257,ez(sg(t,0.25,0.55)));
+  c.beginPath();c.moveTo(20,300);for(let x=20;x<=380;x+=3)c.lineTo(x,g(x));c.lineTo(380,300);c.closePath();c.fillStyle=MARK;c.fill();
+  c.beginPath();for(let x=20;x<=380;x+=3)x===20?c.moveTo(x,g(x)):c.lineTo(x,g(x));c.strokeStyle=INK;c.lineWidth=1.6;c.stroke();
+  c.fillStyle=BG;c.fillRect(0,L,400,300-L);
+  for(let i=0;i<4;i++){c.beginPath();for(let x=0;x<=400;x+=6){const y=L+i*9+1.6*Math.sin(x*0.07+tt*1.4+i);x?c.lineTo(x,y):c.moveTo(x,y);}c.strokeStyle=INK;c.lineWidth=i?0.6:1.3;c.stroke();}
+  lab(c,376,L-7,'Sea level','right');
+  let n=0,inl=false,area=0,area0=0;
+  for(let x=20;x<=380;x+=2){const up=g(x)<L; if(up&&!inl)n++; inl=up; area+=262-g(x); area0+=262-(g(x)-22*e*Math.exp(-Math.pow((x-266)/9,2)));}
+  if(e>0&&e<1){c.beginPath();c.moveTo(262,200+60*e);c.lineTo(276,206+60*e);c.lineTo(266,214+60*e);c.closePath();c.fillStyle=MARK;c.fill();c.strokeStyle=INK;c.lineWidth=1.2;c.stroke();}
+  if(e>0)lab(c,266,128,'A piece is lost','center');
+  [80,165,250,330].forEach((x,i)=>dot(c,x,g(x)-7,5.5,i===1?ACC:INK));
+  if(t>=0.55&&t<0.68)lab(c,200,232,'One piece of land','center');
+  lab(c,24,26,'Separate islands '+pad(n)+' · Land remaining '+Math.round(100*area/area0)+' %');
+}
+
+/* 32 All happy families are alike */
+function s32(c,t,T){
+  const R=30;let k=0;
+  function frame(cx,cy,miss,m){const V=[];for(let i=0;i<6;i++){const a=i*TAU/6-Math.PI/2;V.push([cx+R*Math.cos(a),cy+R*Math.sin(a)]);}
+    const O=V.map(p=>[p[0],p[1]]);
+    if(miss>=0&&m>0){const v=V[miss];v[0]=lerp(v[0],cx,0.6*m);v[1]=lerp(v[1],cy,0.6*m)+12*m;
+      [1,5].forEach(d=>{const w=V[(miss+d)%6];w[0]=lerp(w[0],O[miss][0],0.22*m);w[1]=lerp(w[1],O[miss][1],0.22*m)+6*m;});
+      const op=V[(miss+3)%6];op[0]+=(miss-2)*4*m;op[1]+=5*m;}
+    c.beginPath();V.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath();c.strokeStyle=INK;c.lineWidth=2;c.lineJoin='round';c.stroke();
+    V.forEach((p,i)=>{ if(i===miss&&m>0)return; dot(c,p[0],p[1],3.4,INK);});
+    if(miss>=0&&m>0){const o=O[miss];ring(c,o[0]+(o[0]-cx)*0.5*m,o[1]+(o[1]-cy)*0.5*m+46*m*m,3.4,ACC,2);}}
+  lab(c,24,52,'All six pins in');lab(c,24,162,'One pin out');
+  [100,200,300].forEach((x,i)=>{frame(x,98,-1,0);lab(c,x,140,'Stands','center');
+    const st=[0.25,0.4,0.55][i], m=ez(sg(t,st,st+0.12)), miss=[0,2,4][i]; if(m>0)k++;
+    frame(x,208,miss,m);lab(c,x,258,m>=1?'Fails at pin 0'+(miss+1):'Stands','center');});
+  lab(c,24,288,'Ways to stand 01 · Ways to fall shown '+pad(k)+' of 06');
+}
+
+/* 33 The road not taken */
+function s33(c,t,T){
+  const F=[150,160],U=[340,92],D=[340,228], told=t>=0.55, ed=ez(sg(t,0.65,0.85));
+  seg(c,40,160,F[0],F[1],INK,1.6);seg(c,F[0],F[1],U[0],U[1],INK,1.6);seg(c,F[0],F[1],D[0],D[1],INK,1.6+1.6*ed);
+  const ticks=(A,B,n,total)=>{for(let i=0;i<total;i++){ if(i>=n)continue; const f=(i+1)/(total+1), x=lerp(A[0],B[0],f), y=lerp(A[1],B[1],f), dx=B[0]-A[0], dy=B[1]-A[1], l=Math.hypot(dx,dy);seg(c,x-dy/l*5,y+dx/l*5,x+dy/l*5,y-dx/l*5,INK,1);}};
+  ticks(F,U,Math.round(12-9*ed),12);ticks(F,D,12,12);
+  lab(c,U[0]-4,U[1]-16,'Wear 48','right');lab(c,D[0]-4,D[1]+16,'Wear 47','right');
+  if(ed>0){seg(c,U[0]-36,U[1]-16,U[0]-2,U[1]-16,INK,1);tagc(c,U[0]+2,U[1]-16,pad(Math.round(48-36*ed)));const px=lerp(U[0],F[0]+20,ed),py=lerp(U[1],F[1]-7,ed);c.beginPath();c.moveTo(px,py-3);c.lineTo(px+7,py-16);c.lineTo(px+13,py-12);c.closePath();c.fillStyle=INK;c.fill();lab(c,px+16,py-18,'Editing');}
+  if(t>=0.5)lab(c,D[0]-4,D[1]+27,'The road not taken','right');
+  let x,y;
+  if(t<0.2){x=lerp(40,150,sg(t,0.02,0.2));y=160;}
+  else if(t<0.3){x=150;y=160+7*Math.sin((t-0.2)/0.1*TAU*1.5);lab(c,150,132,'About the same','center');}
+  else{const f=ez(sg(t,0.3,0.5));x=lerp(150,U[0],f);y=lerp(160,U[1],f);}
+  if(told)tagc(c,40,52,'Ages hence · the story is told');
+  if(ed>=1)lab(c,200,62,'Told now as the lonely road','center');
+  dot(c,x,y,6.5,ACC);
+  lab(c,24,288,'Wear on the day 48 / 47 · Wear as told later '+pad(Math.round(48-36*ed))+' / 47');
+}
+
+/* 34 All that glitters is not gold */
+function s34(c,t,T){
+  const gold=[0,0,1,0,0];let active=-1,u=0,weighed=0,found=0;
+  for(let i=0;i<5;i++){const a=0.08+i*0.16; if(t>=a&&t<a+0.16){active=i;u=(t-a)/0.16;} if(t>=a+0.16*0.5){weighed++;if(gold[i])found++;}}
+  let th=-0.22; if(active>=0){const tg=gold[active]?0.2:-0.17;th=lerp(-0.22,tg,ez(sg(u,0.25,0.4))*(1-ez(sg(u,0.72,0.86))));}
+  seg(c,200,256,200,180,INK,2);seg(c,176,256,224,256,INK,2);
+  const Lx=200-82*Math.cos(th),Ly=180+82*Math.sin(th),Rx=200+82*Math.cos(th),Ry=180-82*Math.sin(th);
+  seg(c,Lx,Ly,Rx,Ry,INK,2.2);dot(c,200,180,3.5,INK);
+  [[Lx,Ly],[Rx,Ry]].forEach(p=>{seg(c,p[0],p[1],p[0]-18,p[1]+30,INK,0.9);seg(c,p[0],p[1],p[0]+18,p[1]+30,INK,0.9);seg(c,p[0]-22,p[1]+30,p[0]+22,p[1]+30,INK,1.8);});
+  c.save();c.beginPath();c.rect(Rx-10,Ry+14,20,16);c.clip();hatch(c,4);c.restore();c.strokeStyle=INK;c.lineWidth=1.3;c.strokeRect(Rx-10,Ry+14,20,16);lab(c,Rx,Ry+40,'Test weight','center');
+  for(let i=0;i<5;i++){const hx=80+i*60,hy=66;let x=hx,y=hy;const a=0.08+i*0.16, done=t>=a+0.16*0.5;
+    if(i===active){const go=ez(sg(u,0,0.25)), back=ez(sg(u,0.78,1)), k=go*(1-back);x=lerp(hx,Lx,k);y=lerp(hy,Ly+17,k);}
+    dot(c,x,y,12,BG);
+    if(done){ if(gold[i])dot(c,x,y,12,ACC); else {c.setLineDash([2,3]);ring(c,x,y,6,INK,0.9);c.setLineDash([]);} }
+    ring(c,x,y,12,INK,2);
+    for(let s=0;s<4;s++){const an=s*TAU/4+Math.PI/4;seg(c,x+15*Math.cos(an),y+15*Math.sin(an),x+20*Math.cos(an),y+20*Math.sin(an),INK,1.2);}
+    lab(c,hx,hy+32,done?(gold[i]?'Gold':'Hollow'):'Glitters','center',done&&!gold[i]?MUTED:INK);}
+  lab(c,24,288,'Glittering 05 / 05 · Weighed '+pad(weighed)+' · Gold '+pad(found));
+}
+
+/* 35 The pen is mightier than the sword */
+function s35(c,t,T){
+  lab(c,24,52,'Sword');lab(c,24,196,'Pen');
+  const sw=lerp(-1.25,0.25,ez(sg(t,0.08,0.16))), px=62,py=118;
+  c.save();c.translate(px,py);c.rotate(sw);seg(c,0,0,78,0,INK,2.6);seg(c,14,-8,14,8,INK,2.6);c.restore();
+  const hit=ez(sg(t,0.16,0.24));let reached=0;
+  for(let ci=0;ci<5;ci++)for(let ri=0;ri<4;ri++){let x=150+ci*45,y=70+ri*45;
+    if(ci===0&&ri===1){x+=26*hit;y-=14*hit;}
+    const on=t>=0.45+(ci+(3-ri))*0.055; if(on)reached++;
+    if(on)dot(c,x,y,6.5,ACC);else{dot(c,x,y,6.5,BG);ring(c,x,y,6.5,INK,1.4);}}
+  if(hit>0){c.setLineDash([2,3]);ring(c,150,115,6.5,INK,0.8);c.setLineDash([]);lab(c,150,96,'Moved','center');}
+  if(t>=0.38){const wx=lerp(70,122,ez(sg(t,0.38,0.45)));c.beginPath();c.moveTo(wx,214);c.lineTo(wx-16,232);c.lineTo(wx-10,238);c.closePath();c.fillStyle=INK;c.fill();
+    c.beginPath();for(let x=96;x<=Math.min(wx,122);x+=2){const y=216+3*Math.sin(x*0.9);x===96?c.moveTo(x,y):c.lineTo(x,y);}c.strokeStyle=ACC;c.lineWidth=2;c.stroke();}
+  if(t>=0.88)lab(c,240,244,'Read, repeated, passed on','center');
+  lab(c,24,288,'Sword moved 0'+(hit>0?1:0)+' / 20 · Pen reached '+pad(reached)+' / 20');
+}
+
+/* 36 Not all those who wander are lost */
+function s36(c,t,T){
+  const W=[[40,232],[95,122],[150,216],[205,98],[255,202],[300,112],[350,184],[362,72]];
+  const P=u=>{u=cl(u)*7;const k=Math.min(6,Math.floor(u)), f=u-k, f2=ez(f), a=W[k], b=W[k+1], dx=b[0]-a[0], dy=b[1]-a[1], l=Math.hypot(dx,dy), w=11*Math.sin(f*Math.PI)*Math.sin((k+f)*9);
+    return [lerp(a[0],b[0],f2)-dy/l*w,lerp(a[1],b[1],f2)+dx/l*w];};
+  const Q=v=>[78+52*Math.sin(v*9)+26*Math.sin(v*23),58+22*Math.sin(v*14)+14*Math.cos(v*6)];
+  const u=sg(t,0.03,0.8), zo=ez(sg(t,0.35,0.55)), z=lerp(2.6,1,zo), cur=P(u), cam=[lerp(cur[0],200,zo),lerp(cur[1],150,zo)];
+  c.save();c.translate(200,150);c.scale(z,z);c.translate(-cam[0],-cam[1]);
+  c.setLineDash([4,4]);seg(c,W[0][0],W[0][1],W[7][0],W[7][1],INK,0.9);c.setLineDash([]);
+  c.beginPath();for(let v=0;v<=u;v+=0.004){const q=Q(v);v?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]);}c.setLineDash([1.5,3]);c.strokeStyle=MUTED;c.lineWidth=1;c.stroke();c.setLineDash([]);
+  const ql=Q(u);dot(c,ql[0],ql[1],4,INK);
+  c.beginPath();for(let v=0;v<=u+0.0001;v+=0.003){const q=P(v);v?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]);}c.strokeStyle=INK;c.lineWidth=1.5;c.stroke();
+  let n=0;for(let i=1;i<=6;i++){const vis=u>=i/7-0.001; if(vis)n++;c.fillStyle=vis?INK:BG;c.fillRect(W[i][0]-5,W[i][1]-5,10,10);c.strokeStyle=INK;c.lineWidth=1.3;c.strokeRect(W[i][0]-5,W[i][1]-5,10,10);}
+  dot(c,W[0][0],W[0][1],3,INK);dot(c,W[7][0],W[7][1],3,INK);
+  if(zo>0.9){lab(c,W[0][0],W[0][1]+13,'A','center');lab(c,W[7][0]+10,W[7][1],'B');lab(c,208,168,'Straight road');if(t>=0.88)lab(c,ql[0],ql[1]+13,'This one is lost','center');}
+  dot(c,cur[0],cur[1],6/Math.sqrt(z)*1.2,ACC);
+  c.restore();
+  if(zo<0.1)lab(c,200,112,'Lost?','center');
+  lab(c,24,288,'Landmarks visited '+pad(n)+' / 06 · Straight road visits 00 · Arrived: '+(u>=1?'yes':'not yet'));
+}
+
+/* 37 A journey of a thousand miles */
+function s37(c,t,T){
+  const n=t<0.45?0:t<0.55?1:1+Math.floor(sg(t,0.55,0.95)*39+1e-6), p=Math.min(5,Math.floor(sg(t,0.08,0.4)*5+1e-6));
+  seg(c,40,74,360,74,INK,1.4);for(let i=0;i<=10;i++){seg(c,40+i*32,74,40+i*32,i%5?79:83,INK,1);}
+  lab(c,40,62,'0','center');lab(c,200,62,'500','center');lab(c,360,62,'1000 miles','right');
+  c.fillStyle=ACC;c.fillRect(40,70,Math.max(0,320*n/1000),4);
+  c.setLineDash([2,4]);seg(c,40,84,40,170,INK,0.6);seg(c,56,84,360,170,INK,0.6);c.setLineDash([]);
+  lab(c,60,150,'First 50 miles, enlarged');
+  seg(c,40,190,360,190,INK,1.4);for(let i=0;i<=50;i++){seg(c,40+i*6.4,190,40+i*6.4,i%10?194:199,INK,i%10?0.6:1);} for(let i=0;i<=5;i++)lab(c,40+i*64,207,String(i*10),'center');
+  c.fillStyle=ACC;c.fillRect(40,186,6.4*n,4);
+  dot(c,40+6.4*n,180,6,ACC);
+  for(let i=0;i<p;i++){const x=48+i*34,y=232;c.fillStyle=BG;c.fillRect(x,y,26,20);c.strokeStyle=INK;c.lineWidth=1.2;c.strokeRect(x,y,26,20);for(let l=0;l<3;l++)seg(c,x+4,y+5+l*5,x+22-(l===2?8:0),y+5+l*5,INK,0.6);}
+  if(p>0)lab(c,48+p*34+4,242,'Plan_0'+p);
+  if(t>=0.45&&t<0.55)lab(c,60,166,'One step');
+  lab(c,24,288,'Plans '+pad(p)+' · Steps taken '+String(n).padStart(4,'0')+' · Still to go '+String(1000-n).padStart(4,'0'));
+}
+
+/* 38 Only as strong as the weakest link */
+function s38(c,t,T){
+  const k=Math.min(2,Math.floor(t/0.32)), u=sg(t,k*0.32,k*0.32+0.32), up=ez(sg(u,0.02,0.2));
+  const S=[9,9,9,3,9,9,9].map((s,i)=>k===1&&i!==3?lerp(9,14,up):k===2&&i===3?lerp(3,9,up):s), mn=Math.min.apply(null,S);
+  const F=(k===2?8.5:12)*sg(u,0.28,0.85), broke=k<2&&F>=mn, gap=broke?16*ez(sg(F,mn,mn+2.5)):0;
+  tagc(c,40,52,['Trial 1 · as built','Trial 2 · strengthen the strong links','Trial 3 · strengthen the weak link'][k]);
+  for(let i=0;i<7;i++){const x=80+i*40+(i<3?-gap:i>3?gap:0), lw=S[i]*0.42+0.6, col=i===3?ACC:INK;
+    if(i===3&&broke){c.beginPath();c.ellipse(x-gap,150,24,10,0,Math.PI*0.55,Math.PI*1.45);c.strokeStyle=col;c.lineWidth=lw;c.stroke();c.beginPath();c.ellipse(x+gap,150,24,10,0,-Math.PI*0.45,Math.PI*0.45);c.stroke();}
+    else{c.beginPath();c.ellipse(x,150,24,10,0,0,TAU);c.strokeStyle=col;c.lineWidth=lw;c.stroke();}
+    lab(c,x,176,pad(Math.round(S[i])),'center');}
+  lab(c,40,176,'Strength','right');
+  const ax=F*3;[[-1,56-gap],[1,344+gap]].forEach(a=>{const x0=a[1],x1=a[1]+a[0]*(6+ax);seg(c,x0,150,x1,150,INK,1.5);seg(c,x1,150,x1-a[0]*5,145,INK,1.5);seg(c,x1,150,x1-a[0]*5,155,INK,1.5);});
+  lab(c,200,112,'Pull '+pad(Math.round(F)),'center');
+  if(broke)lab(c,200,206,'Breaks at '+pad(Math.round(mn))+(k===1?' · exactly as before':''),'center');
+  if(k===2&&u>0.85)lab(c,200,206,'Still holding at 08','center');
+  lab(c,24,288,'Weakest link '+pad(Math.round(mn))+' · Pull '+pad(Math.round(F))+' · '+(broke?'Broken':'Holding'));
+}
+
+/* 39 The last straw */
+function s39(c,t,T){
+  const broke=t>=0.7, n=broke?20:Math.min(19,Math.floor(sg(t,0.05,0.7)*20+1e-6)), drop=26*ez(sg(t,0.7,0.76)), sag=n*0.3;
+  seg(c,60,250,340,250,INK,1.2);seg(c,120,250,120,200,INK,2);seg(c,280,250,280,200,INK,2);
+  c.beginPath();c.moveTo(120,200);
+  if(broke){c.lineTo(197,200+drop);c.moveTo(203,200+drop);c.lineTo(280,200);}else c.quadraticCurveTo(200,200+sag*2,280,200);
+  c.strokeStyle=INK;c.lineWidth=4;c.stroke();
+  lab(c,200,266,'The back','center');
+  for(let i=0;i<n;i++){const r=Math.floor(i/5), col=i%5, x=166+col*17+(broke?(col-2)*3:0), y=192-r*7+(broke?drop*(1-Math.abs(col-2)*0.3):sag*(1-Math.abs(col-2)*0.35));
+    seg(c,x-7,y,x+7,y,(i===19||(i===0&&t>=0.82))?ACC:INK,2.4);}
+  c.strokeStyle=INK;c.lineWidth=1.2;c.strokeRect(326,110,14,100);c.save();c.beginPath();c.rect(326,210-100*n/20,14,100*n/20);c.clip();hatch(c,4);c.restore();
+  seg(c,320,110,346,110,INK,1.8);lab(c,350,110,'Limit');lab(c,333,222,'Load','center');
+  if(broke&&t<0.82)lab(c,200,140,'Breaks','center');
+  if(t>=0.82){lab(c,200,120,'First straw 1 · Last straw 1','center');lab(c,200,132,'The load was all twenty','center');}
+  lab(c,24,288,'Straws '+pad(n)+' · Load '+pad(n)+' / 20 · Each straw weighs 01');
+}
+
+/* 40 An eye for an eye */
+function s40(c,t,T){
+  const pass=t<0.56?0:1;
+  const S=[[0,0,1,0],[1,1,0,0],[0,1,1,1],[1,2,0,1],[0,2,1,2],[1,3,0,2],[0,3,1,3],[1,3,0,3]];
+  const tk=k=>pass?(k===0?0.64:9):0.04+k*0.06;
+  const P=(side,i)=>[110+i*60,side?200:100];
+  const blind=[[0,0,0,0],[0,0,0,0]];let n=0;
+  S.forEach((s,k)=>{const a=tk(k); if(t>=a+0.025){blind[s[2]][s[3]]=1;} if(t>=a)n++;
+    if(t>=a&&t<a+0.05){const A=P(s[0],s[1]),B=P(s[2],s[3]);seg(c,A[0],A[1],B[0],B[1],INK,2.2);for(let j=0;j<6;j++){const an=j*TAU/6;seg(c,B[0]+14*Math.cos(an),B[1]+14*Math.sin(an),B[0]+20*Math.cos(an),B[1]+20*Math.sin(an),INK,1.2);}}});
+  lab(c,60,100,'Side A','right');lab(c,60,200,'Side B','right');
+  tagc(c,40,52,pass?'Again · one of them does not answer':'Every blow is answered');
+  let left=0;
+  for(let side=0;side<2;side++)for(let i=0;i<4;i++){const p=P(side,i), hero=pass&&side===1&&i===1;
+    if(blind[side][i])dot(c,p[0],p[1],11,INK);else{left++;dot(c,p[0],p[1],11,BG);ring(c,p[0],p[1],11,hero?ACC:INK,hero?3:1.5);dot(c,p[0],p[1],4,INK);}}
+  if(pass&&t>=0.72){const p=P(1,1);lab(c,p[0],p[1]+24,'Does not answer','center');}
+  if(pass&&t>=0.82)lab(c,200,150,'It stops here','center');
+  if(!pass&&t>=0.52)lab(c,200,150,'Nobody left who can see','center');
+  lab(c,24,288,'Blows '+pad(n)+' · Eyes left '+pad(left)+' / 08');
+}
+
+let ESC=null;
+function arrow(c,x1,y1,x2,y2,col,w){seg(c,x1,y1,x2,y2,col,w||2);const a=Math.atan2(y2-y1,x2-x1);seg(c,x2,y2,x2-7*Math.cos(a-0.5),y2-7*Math.sin(a-0.5),col,w||2);seg(c,x2,y2,x2-7*Math.cos(a+0.5),y2-7*Math.sin(a+0.5),col,w||2);}
+
+/* 41 There is no spoon */
+function s41(c,t,T){
+  const tt=t*12, st=1-ez(sg(t,0.8,0.9)), Lx=200+95*Math.sin(tt*0.9), grid=t>=0.4;
+  const wy=(x,y)=>y+34*st*Math.exp(-Math.pow((x-Lx)/50,2))*Math.exp(-Math.pow((y-150)/95,2));
+  if(grid){c.beginPath();for(let gy=40;gy<=260;gy+=22){for(let x=20;x<=380;x+=6)x===20?c.moveTo(x,wy(x,gy)):c.lineTo(x,wy(x,gy));}
+    for(let gx=24;gx<=376;gx+=22){for(let y=30;y<=270;y+=6)y===30?c.moveTo(gx,wy(gx,y)):c.lineTo(gx,wy(gx,y));}
+    c.strokeStyle=INK;c.lineWidth=0.7;c.stroke();
+    if(st>0.05){seg(c,Lx,34,Lx,44,INK,1);lab(c,Lx,26,'The view bends here','center');}}
+  c.beginPath();for(let x=80;x<=300;x+=4)x===80?c.moveTo(x,wy(x,150)):c.lineTo(x,wy(x,150));c.strokeStyle=ACC;c.lineWidth=4.5;c.lineCap='round';c.stroke();c.lineCap='butt';
+  c.beginPath();for(let j=0;j<=40;j++){const a=j*TAU/40,px=317+17*Math.cos(a),py=150+10*Math.sin(a);j?c.lineTo(px,wy(px,py)):c.moveTo(px,wy(px,py));}c.closePath();c.fillStyle=BG;c.fill();c.strokeStyle=ACC;c.lineWidth=3;c.stroke();
+  if(!grid)lab(c,200,236,'The bar is bending','center');
+  if(st<=0.05){c.fillStyle=BG;c.fillRect(140,270,120,11);lab(c,200,276,'Straight, as it always was','center');}
+  lab(c,24,288,'Bar, in its own coordinates: straight · Bend applied to the view '+pad(Math.round(st*100))+' %');
+}
+
+/* 42 Do or do not */
+function s42(c,t,T){
+  seg(c,20,200,150,200,INK,1.6);seg(c,150,200,150,272,INK,1.6);seg(c,250,200,380,200,INK,1.6);seg(c,250,200,250,272,INK,1.6);lab(c,200,262,'Gap','center');
+  seg(c,40,200,40,172,INK,1.6);
+  dot(c,104,193,7,BG);ring(c,104,193,7,INK,1.5);lab(c,104,214,'Does not · stays whole','center');
+  const A=[[0.06,0.26,0.7],[0.3,0.5,0.7],[0.56,0.84,1]];let x=40,y=193,cur=-1,v=0,u=0,fails=0;
+  A.forEach((a,i)=>{ if(t>=a[1]&&a[2]<1)fails++; if(t>=a[0]&&t<a[1]){cur=i;u=(t-a[0])/(a[1]-a[0]);}});
+  if(t>=0.84){x=lerp(262,306,ez(sg(t,0.84,0.92)));}
+  else if(cur>=0){const full=A[cur][2]>=1; if(u<0.45){x=lerp(40,143,ez(u/0.45));}else{v=(u-0.45)/0.55;const R=full?119:72;x=143+R*v;y=193-(full?46:34)*4*v*(1-v)+(!full&&v>0.7?90*Math.pow((v-0.7)/0.3,2):0);}}
+  const full=cur===2||t>=0.84;
+  if(cur>=0&&!full){c.setLineDash([3,3]);seg(c,40,174,x,y,INK,0.9);c.setLineDash([]);lab(c,46,160,'Keeping a line back');}
+  if(full){seg(c,40,174,52,180,INK,0.9);lab(c,46,160,'Line let go');}
+  for(let i=0;i<fails;i++){seg(c,214+i*10,238,222+i*10,246,INK,1.4);seg(c,222+i*10,238,214+i*10,246,INK,1.4);}
+  if(fails)lab(c,200,226,'Fell short','center');
+  c.strokeStyle=INK;c.lineWidth=1;c.strokeRect(270,60,90,10);c.fillStyle=INK;c.fillRect(270,60,90*(cur<0&&t<0.84?0:full?1:0.7),10);lab(c,270,50,'Commitment '+(cur<0&&t<0.84?'—':full?'100 %':'70 %'));
+  if(t>=0.84)lab(c,306,176,'Across','center');
+  dot(c,x,y,7,ACC);
+  lab(c,24,288,'Held-back attempts '+pad(fails)+' · Falls '+pad(fails)+' · Full attempts 0'+(t>=0.56?1:0)+' · Crossings 0'+(t>=0.78?1:0));
+}
+
+/* 43 To infinity and beyond */
+function s43(c,t,T){
+  const tt=t*10, X=k=>30+370*(1-Math.pow(0.62,k)), k=sg(t,0.05,0.6)*14, x=X(k);
+  seg(c,30,170,400,170,INK,1.4);
+  const names=['1','10','100','1 000','10 000'];
+  for(let i=0;i<=16;i++){seg(c,X(i),170,X(i),i<5?180:176,INK,1);if(i<5)lab(c,X(i),190,names[i],'center');}
+  c.font='300 26px "Jura","Helvetica Neue",sans-serif';c.textAlign='right';c.textBaseline='middle';c.fillStyle=INK;c.fillText('∞',394,144);
+  lab(c,394,120,'Edge of the drawing','right');
+  seg(c,30,170,Math.min(x,400),170,ACC,3);
+  if(t<0.7){dot(c,x,162,6.5,ACC);if(t>=0.6)lab(c,300,210,'No further mark to reach','center');}
+  else{const h=sg(t,0.7,0.82);ESC=[400+44*ez(h)+4*Math.sin(tt*3),162-30*Math.sin(Math.PI*h)-(h>=1?8*Math.abs(Math.sin(tt*2.2)):0)];lab(c,300,210,'And beyond →','center');}
+  lab(c,24,288,'Value reached: 10 to the power '+pad(Math.floor(k))+(t>=0.7?' · Position: outside the drawing':''));
+}
+
+/* 44 One small step */
+function s44(c,t,T){
+  const zo=ez(sg(t,0.3,0.62)), z=lerp(7,1,zo), cam=[lerp(34,200,zo),lerp(250,150,zo)];
+  const st=ez(sg(t,0.12,0.22)), sx=lerp(38,27,st), sy=lerp(243,254,st)-5*Math.sin(Math.PI*st);
+  let vis=0;
+  c.save();c.translate(200,150);c.scale(z,z);c.translate(-cam[0],-cam[1]);
+  for(let i=0;i<600;i++){const r=Math.floor(i/50), ci=i%50, x=38+((r&1)?49-ci:ci)*6.6, y=40+r*19;
+    if(Math.abs(x-cam[0])*z<205&&Math.abs(y-cam[1])*z<155){vis++;dot(c,x,y,1.5,INK);}}
+  for(let r=0;r<11;r++){const x=(r&1)?38:38+49*6.6;seg(c,x,40+r*19,x,59+r*19,INK,0.4);}
+  seg(c,14,259,33,259,INK,1.2/Math.sqrt(z)*1.4);
+  dot(c,sx,sy,z>3?1.9:4,ACC);
+  c.restore();
+  if(zo<0.1){lab(c,150,196,'One small step');lab(c,60,246,'New ground');}
+  if(zo>=1){lab(c,200,270,'Each mark stands for about 670 people','center');}
+  lab(c,24,288,'Step length 01 · Marks in view '+String(vis).padStart(3,'0')+' / 600 · People behind the step: about 400 000');
+}
+
+/* 45 Float like a butterfly, sting like a bee */
+function s45(c,t,T){
+  const F=u=>[150+72*Math.sin(3.1*u)+30*Math.sin(7.3*u),150+58*Math.sin(4.3*u+1)+20*Math.cos(9.1*u)], TG=[340,150], S0=F(0.72*9);
+  const pos=q=>q<0.72?F(Math.max(0,q)*9):q<0.77?[lerp(S0[0],TG[0],(q-0.72)/0.05),lerp(S0[1],TG[1],(q-0.72)/0.05)]:TG;
+  const pred=q=>{const a=pos(q-0.035),b=pos(q-0.07);return [2*a[0]-b[0],2*a[1]-b[1]];};
+  ring(c,TG[0],TG[1],14,INK,1.5);seg(c,TG[0]-20,TG[1],TG[0]+20,TG[1],INK,0.8);seg(c,TG[0],TG[1]-20,TG[0],TG[1]+20,INK,0.8);lab(c,TG[0],TG[1]+30,'Target','center');
+  const p=pos(t);
+  c.beginPath();for(let q=Math.max(0,t-0.14);q<=t;q+=0.004){const a=pos(q);q===Math.max(0,t-0.14)?c.moveTo(a[0],a[1]):c.lineTo(a[0],a[1]);}c.strokeStyle=INK;c.lineWidth=1;c.stroke();
+  let n=0,hit=0;for(let q=0.08;q<=Math.min(t,0.72);q+=0.05){n++;const a=pos(q),b=pred(q);if(Math.hypot(a[0]-b[0],a[1]-b[1])<8)hit++;}
+  if(t>0.08&&t<0.77){const g=pred(t);c.strokeStyle=INK;c.lineWidth=1.3;c.strokeRect(g[0]-8,g[1]-8,16,16);c.setLineDash([2,3]);seg(c,g[0],g[1],p[0],p[1],INK,0.8);c.setLineDash([]);lab(c,g[0],g[1]-14,'Guess','center');}
+  if(t>=0.72&&t<0.77)lab(c,250,120,'One straight line','center');
+  if(t>=0.77){for(let j=0;j<8;j++){const a=j*TAU/8;seg(c,TG[0]+18*Math.cos(a),TG[1]+18*Math.sin(a),TG[0]+26*Math.cos(a),TG[1]+26*Math.sin(a),INK,1.4);}lab(c,TG[0],TG[1]-34,'Hit','center');}
+  dot(c,p[0],p[1],6.5,ACC);
+  lab(c,24,288,'Guesses at its position '+pad(n)+' · Correct '+pad(hit)+' · Strikes 0'+(t>=0.72?1:0)+' · Hits 0'+(t>=0.77?1:0));
+}
+
+/* 46 Survival of the fittest */
+function s46(c,t,T){
+  const r=Math.min(2,Math.floor(t/0.32)), u=sg(t,r*0.32,r*0.32+0.32);
+  const TY={big:[30,30,0],small:[12,12,0],tall:[10,30,0],wide:[30,10,0],circ:[18,18,1],tri:[22,20,2]};
+  const pop=[['big','small','tall','wide','circ','tri'],['small','tall','small','tall','small','tall'],['small','small','small','small','small','small']][r], G=[[14,40],[40,14],[40,40]][r];
+  const shape=(ty,x,y,dead)=>{const d=TY[ty];c.setLineDash(dead?[2,3]:[]);c.strokeStyle=dead?MUTED:INK;c.lineWidth=1.5;c.fillStyle=MARK;c.beginPath();
+    if(d[2]===0)c.rect(x-d[0]/2,y-d[1]/2,d[0],d[1]);else if(d[2]===1)c.arc(x,y,9,0,TAU);else{c.moveTo(x,y-10);c.lineTo(x+11,y+10);c.lineTo(x-11,y+10);c.closePath();}
+    if(!dead)c.fill();c.stroke();c.setLineDash([]);};
+  tagc(c,40,52,'Round '+(r+1)+' · conditions change');
+  seg(c,250,40,250,150-G[1]/2,ACC,3);seg(c,250,150+G[1]/2,250,262,ACC,3);
+  c.strokeStyle=ACC;c.lineWidth=1.5;c.strokeRect(250-G[0]/2,150-G[1]/2,G[0],G[1]);lab(c,250,32,'Opening '+G[0]+' × '+G[1],'center');
+  let through=0;
+  pop.forEach((ty,j)=>{const d=TY[ty], fits=d[0]<=G[0]&&d[1]<=G[1], u0=j*0.06, p=ez(sg(u,u0,u0+0.34)), sy=78+j*31;
+    let x=lerp(60,fits?250:226-d[0]/2,p), y=lerp(sy,150,p);
+    if(fits){const p2=ez(sg(u,u0+0.34,u0+0.56));x=lerp(250,334,p2);y=lerp(150,78+j*31,p2);if(p2>0.5)through++;}
+    else{const p2=ez(sg(u,u0+0.34,u0+0.5));x=lerp(x,196,p2);y=lerp(150,sy,p2);}
+    shape(ty,x,y,!fits&&u>u0+0.4);
+    if(r===0&&ty==='big'&&u<0.1)lab(c,60,sy-22,'Strongest','center');});
+  if(r===2&&u>0.5){shape('big',60,250,true);lab(c,82,250,'Would fit now · already gone');}
+  lab(c,24,288,'Round '+pad(r+1)+' / 03 · Through the opening '+pad(through)+' / 06 · Fit means: fits this opening');
+}
+
+/* 47 Action and reaction */
+function s47(c,t,T){
+  seg(c,20,200,380,200,INK,1.2);
+  const two=t>=0.54, u=two?(t-0.54)/0.46:t/0.54, d=sg(u,0.22,1), push=u>=0.12&&u<0.4;
+  tagc(c,40,52,two?'Case 2 · a body and a wall':'Case 1 · two free bodies');
+  if(!two){const dx=186-150*d, bx=200+37.5*d;
+    c.fillStyle=BG;c.fillRect(bx,160,40,40);c.save();c.beginPath();c.rect(bx,160,40,40);c.clip();hatch(c,5);c.restore();c.strokeStyle=INK;c.lineWidth=1.6;c.strokeRect(bx,160,40,40);lab(c,bx+20,214,'Mass 4'+(d>0?' · speed 1':''),'center');
+    dot(c,dx,192,8,INK);lab(c,dx,214,'Mass 1'+(d>0?' · speed 4':''),'center');
+    if(push){arrow(c,dx,170,dx-40,170,ACC,2.4);lab(c,dx-20,158,'On the dot · 8','center');arrow(c,bx+20,144,bx+60,144,ACC,2.4);lab(c,bx+40,132,'On the block · 8','center');}
+  } else {const dx=232-190*d;
+    c.save();c.beginPath();c.rect(240,90,160,110);c.clip();hatch(c,6);c.restore();seg(c,240,90,240,200,INK,2);seg(c,240,90,400,90,INK,2);lab(c,320,214,'Wall + ground + planet','center');
+    dot(c,dx,192,8,INK);if(d>0)lab(c,dx,214,'Speed 4','center');
+    if(push){arrow(c,dx,170,dx-40,170,ACC,2.4);lab(c,dx-20,158,'On the dot · 8','center');arrow(c,250,74,290,74,ACC,2.4);lab(c,270,62,'On the wall · 8','center');}
+    if(d>0)lab(c,320,228,'Moves too, far too little to see','center');}
+  if(u>0.55)lab(c,200,256,'Equal and opposite, on different bodies. They do not cancel.','center');
+  lab(c,24,288,'Force on each body 08 · Momentum gained: 4 one way, 4 the other');
+}
+
+/* 48 Time is money */
+function s48(c,t,T){
+  const tt=t*12, h=Math.min(10,Math.floor(sg(t,0.05,0.75)*10+1e-6)), g=Math.max(0,h-5);
+  lab(c,120,52,'Works all day','center');lab(c,280,52,'Idle half the day','center');
+  seg(c,60,232,180,232,INK,1.2);seg(c,220,232,340,232,INK,1.2);
+  const coin=(x,y,ghost)=>{c.beginPath();c.ellipse(x,y,18,5,0,0,TAU);if(ghost){c.setLineDash([3,2]);c.strokeStyle=ACC;c.lineWidth=1.6;c.stroke();c.setLineDash([]);}else{c.fillStyle=MARK;c.fill();c.strokeStyle=INK;c.lineWidth=1.4;c.stroke();}};
+  for(let i=0;i<h;i++)coin(120,226-i*9,false);
+  for(let i=0;i<Math.min(h,5);i++)coin(280,226-i*9,false);
+  for(let i=0;i<g;i++)coin(280,226-(5+i)*9,true);
+  dot(c,78,225-Math.abs(Math.sin(tt*5))*4,6,INK);
+  if(h<=5&&t<0.42)dot(c,238,225-Math.abs(Math.sin(tt*5))*4,6,INK);else{c.beginPath();c.ellipse(238,228,9,4,0,0,TAU);c.fillStyle=INK;c.fill();}
+  if(h>=6){const f=ez(sg(t,0.45,0.55));c.beginPath();c.ellipse(lerp(300,330,f),lerp(190,210,f),7,2.6,0,0,TAU);c.fillStyle=MARK;c.fill();c.strokeStyle=INK;c.lineWidth=1.2;c.stroke();lab(c,340,210,'Spent');}
+  lab(c,200,80,'Hour '+pad(h)+' / 10','center');
+  if(t>=0.78){lab(c,254,160,'Unseen cost: 5 shillings','right');seg(c,256,160,262,160,INK,0.8);lab(c,330,246,'Seen cost: 6 pence','center');}
+  lab(c,24,288,'Earned '+pad(h)+' and '+pad(Math.min(h,5))+' shillings · Never earned '+pad(g)+' · Spent 6 pence');
+}
+
+/* 49 A picture is worth a thousand words */
+function s49(c,t,T){
+  const flip=t>=0.84;
+  c.strokeStyle=INK;c.lineWidth=1.2;c.strokeRect(30,56,160,186);c.strokeRect(210,56,160,186);
+  lab(c,30,46,flip?'One word':'In words');lab(c,210,46,flip?'As a picture':'As a picture');
+  const R=a=>48+14*Math.sin(3*a)+8*Math.sin(5*a+1), pt=a=>[290+R(a)*Math.cos(a),149+R(a)*Math.sin(a)];
+  if(!flip){const W=Math.floor(sg(t,0.04,0.6)*500);
+    c.fillStyle=INK;for(let i=0;i<W;i++){c.fillRect(36+(i%20)*7.6,62+Math.floor(i/20)*7.2,5.4,2.2);}
+    if(t<0.62&&W>0){const n=3+Math.floor(W/55);c.beginPath();for(let j=0;j<n;j++){const p=pt(j*TAU/n);j?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]);}c.closePath();c.setLineDash([2,3]);c.strokeStyle=MUTED;c.lineWidth=1.2;c.stroke();c.setLineDash([]);lab(c,290,232,'Listener\'s guess so far','center',MUTED);}
+    if(t>=0.62){const f=sg(t,0.62,0.72);c.beginPath();for(let j=0;j<=Math.floor(120*f);j++){const p=pt(j*TAU/120);j?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]);}if(f>=1)c.closePath();c.strokeStyle=ACC;c.lineWidth=3;c.lineJoin='round';c.stroke();if(f>=1)lab(c,290,232,'One stroke','center');}
+    lab(c,24,288,'Words used '+String(W*2).padStart(4,'0')+' · Strokes used 0'+(t>=0.62?1:0));
+  } else {
+    c.font='700 30px "Jura","Helvetica Neue",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=INK;c.fillText('MAYBE',110,149);
+    c.font='300 70px "Jura","Helvetica Neue",sans-serif';c.fillStyle=MUTED;c.fillText('?',290,152);
+    lab(c,290,232,'No drawing says this','center');
+    lab(c,24,288,'The other way round · Words used 0001 · Pictures that work: 00');
+  }
+}
+
+/* 50 Carpe diem */
+function s50(c,t,T){
+  const day=Math.min(4,Math.floor(t/0.2)), u=sg(t,day*0.2,day*0.2+0.2), ACT=[0,1,1,0,1], act=ACT[day], sink=ez(sg(u,0.86,1));
+  let kept=0,lost=0;for(let i=0;i<day;i++){ACT[i]?kept++:lost++;} if(act&&u>=0.5)kept++; if(!act&&u>=0.9)lost++;
+  for(let k=-2;k<=3;k++){const x=200+k*62;
+    if(k<0){c.save();c.translate(x,177+34+(-k)*16);c.rotate(-0.25*k);c.setLineDash([2,3]);c.strokeStyle=MUTED;c.lineWidth=1;c.strokeRect(-28,-7,56,14);c.setLineDash([]);c.restore();}
+    else if(k>0){c.setLineDash([3,3]);c.strokeStyle=INK;c.lineWidth=1;c.strokeRect(x-28,170,56,14);c.setLineDash([]);lab(c,x,177.5,'?','center');}
+    else{const y=170+26*sink;c.fillStyle=BG;c.fillRect(x-28,y,56,14);c.save();c.beginPath();c.rect(x-28,y,56,14);c.clip();hatch(c,4);c.restore();c.strokeStyle=INK;c.lineWidth=1.8;c.strokeRect(x-28,y,56,14);}}
+  lab(c,138,236,'Yesterday · gone','center',MUTED);lab(c,200,208,'Today','center');lab(c,262,196,'Tomorrow · not given','left');
+  const py=163+26*sink;
+  let fx=220,fy=140+26*sink, onTile=true;
+  if(act){const g=ez(sg(u,0.3,0.5));fx=lerp(220,60+(kept-(u>=0.5?1:0))*14,g);fy=lerp(140,74,g);onTile=g<=0;if(g>=1)onTile=false;}
+  if(onTile||(!act)){seg(c,220,170+26*sink,220,146+26*sink,INK,1);}
+  if(!act&&u>0.15&&u<0.86){c.setLineDash([2,3]);seg(c,198,py-2,262,166,INK,0.8);c.setLineDash([]);lab(c,200,128,'Looking at tomorrow','center');}
+  if(act&&u>0.25&&u<0.55)lab(c,186,128,'Plucked','center');
+  lab(c,46,60,'Kept');for(let i=0;i<kept-(act&&u>=0.3&&u<0.5?0:0);i++){ if(act&&i===kept-1&&u<0.5)continue; dot(c,60+i*14,74,5,ACC);}
+  lab(c,290,244,'Fell with the day');for(let i=0;i<lost;i++){ring(c,296+i*14,258,5,INK,1.2);}
+  if(!(act&&u>=0.5)&&!( !act&&u>=0.9))dot(c,fx,fy,5,ACC);
+  dot(c,190,py,7,INK);
+  lab(c,24,288,'Day '+pad(day+1)+' / 05 · Plucked '+pad(kept)+' · Fell with the day '+pad(lost));
+}
+
+const SAY=[
+ {id:'knowledge',fn:s1,dur:11,still:0.86,method:'mechanism',title:['Knowledge is','power.'],who:'Francis Bacon',year:'1597',source:'Meditationes Sacrae',
+  context:'Bacon wrote that knowledge itself is power in a short religious essay, and came back to the idea in Novum Organum (1620): human knowledge and human power meet in one, because nature can only be commanded by someone who first understands and obeys how it works.',
+  missed:'The exact Latin phrase, scientia potentia est, first appears in Thomas Hobbes, who once worked as Bacon\'s secretary. And Bacon was not talking about status or secrets. He meant practical leverage over the physical world.',
+  beats:[[0,'Force','Push the wall head-on. Nothing moves.'],[0.17,'Facts','Loose points of knowledge appear. Scattered, they do nothing.'],[0.36,'Arrange','Connected in the right order they become an instrument: a lever.'],[0.62,'Apply','Same dot, same weight. This time the wall falls.']]},
+ {id:'other-people',fn:s2,dur:10,still:0.8,method:'point of view',title:['Hell is','other people.'],who:'Jean-Paul Sartre',year:'1944',source:'No Exit (Huis clos)',
+  context:'Three dead strangers are locked in a drawing room and wait for the torturer. None arrives. Near the end Garcin realises why: each of them is the torturer of the other two, simply by watching and judging, forever, with no way to leave or to close their eyes.',
+  missed:'Sartre later said the line was always misread. He did not mean that company is unbearable. He meant that we come to know ourselves through how others see us, so when those relationships are twisted, there is no escaping the verdict.',
+  beats:[[0,'Alone','Unobserved, the self keeps changing shape.'],[0.22,'The look','Someone arrives and looks. The side they see stops moving.'],[0.46,'More eyes','Each new gaze fixes another side.'],[0.68,'Fixed','Now it is only what they see: an object with a definite outline.']]},
+ {id:'cogito',fn:s3,dur:12,still:0.92,method:'form as content',title:['I think,','therefore I am.'],who:'René Descartes',year:'1637',source:'Discourse on the Method',
+  context:'Descartes wanted one belief that could not possibly be false, so he tried doubting everything: his senses, the physical world, his own body, even arithmetic, in case a deceiver was feeding him illusions. One thing survived the experiment.',
+  missed:'The "therefore" is not a step in a proof. It marks what is left standing. To doubt that you are thinking is itself thinking, so the attempt to erase the thinker is carried out by the thinker.',
+  beats:[[0,'Doubt the world','The senses might be lying. Strike out the sun.'],[0.22,'Doubt the ground','A dream would feel this solid. Strike it out.'],[0.4,'Doubt the body','Even the body could be an illusion.'],[0.55,'What is left','The doubting itself. Erasing it would only be more doubting.'],[0.74,'Therefore','Doubt is thinking, and thinking needs a thinker. That much exists.']]},
+ {id:'river',fn:s4,dur:11,still:0.36,method:'form as content',title:['You cannot step into','the same river twice.'],who:'Heraclitus',year:'c. 500 BC',source:'Reported in Plato, Cratylus',
+  context:'Heraclitus of Ephesus left only fragments, and this one reaches us through Plato. His subject was change: everything flows, and the things that look stable are patterns held in place by constant movement.',
+  missed:'He was not saying the river is an illusion. A river that stopped flowing would stop being a river. It stays the same river by changing its water. The drawing holds the foot and the banks constant on purpose, so the only thing that differs between the two steps is the water.',
+  beats:[[0,'The river','Banks and name stay put. The numbered parcels show the water itself never stops leaving.'],[0.1,'First step','The foot goes in. The water it touches is marked orange.'],[0.3,'It flows on','That water is carried downstream and out of the frame.'],[0.58,'Second step','Same foot, same spot, same banks. None of the water it touched before is here.']]},
+ {id:'chains',fn:s5,dur:12,still:0.62,method:'literal metaphor',title:['Man is born free,','and everywhere he is in chains.'],who:'Jean-Jacques Rousseau',year:'1762',source:'The Social Contract, Book I',
+  context:'This is the opening of the first chapter. The person Rousseau imagines in a state of nature is self-sufficient, needs nothing from anyone, and so obeys no one. Society changes that. People come to need each other for goods, for approval and for permission, and each need puts them under someone else\'s will. That dependence is the chain.',
+  missed:'The very next sentence says that the one who believes himself master of others is more of a slave than they are. And Rousseau does not propose going back to nature. He asks what could make the chains legitimate, and answers that obeying a law you gave yourself is freedom.',
+  beats:[[0,'Born free','Alone, the dot needs nothing from anyone. It goes where it likes.'],[0.16,'Dependence','Others arrive and it comes to need them: their help, their good opinion, their permission. Each need is a chain to another person.'],[0.5,'The master','The large dot holds a chain and gives the orders. Its own ghost ring shows it is dragged off course as well.'],[0.76,'Everywhere','Pull back. No posts, no walls. Only people, each held by the others.']]},
+ {id:'medium',fn:s6,dur:12,still:0.84,method:'form as content',title:['The medium is','the message.'],who:'Marshall McLuhan',year:'1964',source:'Understanding Media',
+  context:'McLuhan argued that we stare at the content of a medium and miss what the medium itself does. Print, radio and television each rearrange how people gather, how fast news moves and who gets to speak, whatever happens to be printed or broadcast.',
+  missed:'His own example was the electric light: a medium with no content at all that still changed when and where people could work and meet. Three years later he punned on his own slogan with a book titled The Medium is the Massage.',
+  beats:[[0,'Voice','One word, one listener, close enough to touch.'],[0.333,'Print','The same word. Readers apart, each alone with a copy, in their own time.'],[0.667,'Screen','The same word. A crowd, together, lit at the same instant.']]},
+ {id:'examined',fn:s7,dur:11,still:0.9,method:'point of view',title:['The unexamined life','is not worth living.'],who:'Socrates',year:'399 BC',source:'Plato, Apology',
+  context:'Socrates says this at his trial, after the jury has already found him guilty. Asked to propose his own penalty, he could have offered to go quietly into exile and stop questioning people. He explains why he will not.',
+  missed:'It was not advice on self-improvement. It was a refusal, made with his life at stake. The jury sentenced him to death, and he accepted that over a life with the questioning removed.',
+  beats:[[0,'Routine','Day after day through identical gates.'],[0.38,'Stop','The dot stops moving and looks at the track itself.'],[0.48,'Examine','From here the straight road turns out to be a closed loop.'],[0.74,'Choose','Only now can it step off.']]},
+ {id:'power',fn:s8,dur:10,still:0.74,method:'mechanism',title:['With great power','comes great responsibility.'],who:'Stan Lee & Steve Ditko',year:'1962',source:'Amazing Fantasy No. 15',
+  context:'Peter Parker gets his powers, uses them to make money, and lets a thief run past because it is not his problem. The same thief kills his uncle. The line closes the story as the lesson he is left with.',
+  missed:'In the original comic nobody says it. It is a narration caption in the final panel, worded slightly differently. Later retellings and the films gave the line to Uncle Ben, and the idea itself is far older than the comic.',
+  beats:[[0,'Small','A small thing wiggles. Nobody is within its reach.'],[0.14,'Power','It grows, and its reach grows with it. More and more dots fall inside the dashed line.'],[0.64,'Same wiggle','The identical careless move now shoves everyone within reach.']]},
+ {id:'stronger',fn:s9,dur:12,still:0.94,method:'mechanism',title:['What doesn\'t kill you','makes you stronger.'],who:'Friedrich Nietzsche',year:'1888',source:'Twilight of the Idols',
+  context:'It is number eight in a list of short maxims, introduced as a lesson from life\'s school of war. Nietzsche wrote it in the first person, about himself, after years of illness. Pop songs later turned "me" into "you".',
+  missed:'It was a personal stance, not a law of nature. Plenty of things that do not kill people leave them weaker. The drawing keeps both readings: the line does get harder to break, and it also ends up scarred and unable to bend.',
+  beats:[[0,'Blow','First hit. The line bends deep and cracks.'],[0.14,'Heal','It knits back thicker at the break.'],[0.24,'Again','Each blow lands on something harder. It bends less every time.'],[0.78,'Stronger','The last hit bounces off. Count the scars, though.']]},
+ {id:'pass',fn:s10,dur:12,still:0.3,method:'form as content',title:['This too','shall pass.'],who:'Persian adage',year:'Medieval',source:'Sufi fable of the king\'s ring',
+  context:'A king asks his wise men for a ring that will make him happy when he is sad. They engrave it with these words. English readers met the story through Edward FitzGerald in 1852, and Abraham Lincoln retold it in a speech in 1859.',
+  missed:'The ring cuts both ways. It comforts the king in grief, and it also sobers him in triumph. Lincoln called the sentence chastening in the hour of pride and consoling in the depths of affliction.',
+  beats:[[0,'Approach','Something enormous is coming down the timeline.'],[0.2,'Now','At the moment it arrives, it fills everything.'],[0.32,'Passing','The clock keeps its pace. The storm shrinks behind.'],[0.66,'Joy','The celebration arrives just as large.'],[0.82,'Also passing','And it recedes at exactly the same rate.']]}
+ ,{id:'nothing',fn:s11,dur:11,still:0.86,method:'mechanism',title:['I know that','I know nothing.'],who:'Socrates',year:'399 BC',source:'Plato, Apology (paraphrase)',
+  context:'The oracle at Delphi had said that no one was wiser than Socrates. Puzzled, he questioned the politicians, poets and craftsmen of Athens who were thought wise, and found that each claimed to know things he did not. He concluded he was wiser in one small respect: he did not think he knew what he did not know.',
+  missed:'He never says the famous sentence. It is a later compression, and taken literally it contradicts itself. His actual claim is narrower: knowing where your knowledge stops is worth having. The drawing shows why that matters more as you learn, since a bigger circle has a longer edge.',
+  beats:[[0,'A little','A small circle of what is known. Its edge touches few questions.'],[0.2,'Learn','The circle grows. Questions inside it are answered.'],[0.45,'Learn more','The edge is longer now, and more open questions sit on it.'],[0.8,'Wisdom','The more that is known, the longer the border with what is not. Socrates could see the border.']]},
+ {id:'fear',fn:s12,dur:11,still:0.45,method:'mechanism',title:['The only thing we have to fear','is fear itself.'],who:'Franklin D. Roosevelt',year:'1933',source:'First inaugural address',
+  context:'Roosevelt took office at the bottom of the Depression, during a wave of bank runs. Savers afraid that their bank would fail withdrew their money, and those withdrawals are what made banks fail. He called the fear nameless and unreasoning, and said it paralysed the effort needed to recover.',
+  missed:'He was not saying nothing was wrong; about a quarter of workers had no job. He was pointing at one cause that was entirely self-made: panic that produces the collapse it is afraid of. Within days he closed the banks to stop the runs.',
+  beats:[[0,'Calm','Five dots on a sound plank. The load is well within limits.'],[0.12,'Alarm','A rumour, and nothing else. One dot starts to shake.'],[0.3,'Panic','Each dot shakes because its neighbours are shaking. Now the plank is bending: the shaking is the danger.'],[0.62,'Hold still','One dot stops. Its neighbours follow.'],[0.84,'Calm again','The plank was never weak. The only threat on it was the fear.']]},
+ {id:'giants',fn:s13,dur:11,still:0.92,method:'mechanism',title:['Standing on','the shoulders of giants.'],who:'Isaac Newton',year:'1675/76',source:'Letter to Robert Hooke',
+  context:'Newton and Hooke had been arguing over credit in optics. In a conciliatory letter Newton acknowledges what Descartes and Hooke had each added, then writes that if he has seen further, it is by standing on the shoulders of giants.',
+  missed:'The image was already five centuries old. John of Salisbury recorded it in 1159 from his teacher Bernard of Chartres, who compared the scholars of his day to dwarfs perched on giants. The original is sharper than modesty: the dwarf sees further without being any taller.',
+  beats:[[0,'Alone','On its own the dot sees only as far as the curve of the ground allows.'],[0.18,'One giant','Lifted by earlier work, its horizon moves outward. Something new comes into view on each side.'],[0.36,'More giants','Each layer is someone else\'s life\'s work, and each one pushes the horizon further out.'],[0.72,'Further','It now sees furthest of all, and it is still the smallest thing in the stack.']]},
+ {id:'map',fn:s14,dur:11,still:0.5,method:'point of view',title:['The map is not','the territory.'],who:'Alfred Korzybski',year:'1931',source:'Paper to the AAAS, New Orleans',
+  context:'Korzybski, an engineer turned philosopher of language, argued that words, theories and models are abstractions from the world, and that people get into trouble when they react to the description as if it were the thing described.',
+  missed:'The full sentence is kinder to maps than the slogan. A map is not the territory, he wrote, but if it is correct it has a similar structure, and that is what makes it useful. The error is forgetting which of the two you are standing on.',
+  beats:[[0,'The map','A clean straight line from A to B.'],[0.08,'The ground','The real route has bumps the map left out. So far that is harmless.'],[0.38,'The hole','And a hole it never recorded. The walker trusted the line.'],[0.46,'Two positions','On the map the journey completes. On the ground it has not. The ring on the map is where the walker really is.'],[0.72,'Correct the map','The hole gets drawn in. The map is better now, and it is still a drawing.']]},
+ {id:'past',fn:s15,dur:12,still:0.75,method:'mechanism',title:['Those who cannot remember the past','are condemned to repeat it.'],who:'George Santayana',year:'1905',source:'The Life of Reason, vol. 1',
+  context:'Santayana is arguing about what progress requires. Improvement, he says, depends on keeping what was learned. Where nothing is retained there is no direction to improve in, and a person or a society stays in a kind of permanent infancy.',
+  missed:'It is usually quoted as a warning about wars and tyrants, and often credited to other people, Churchill among them. In the original it is a plainer point about learning: no memory, no progress.',
+  beats:[[0,'First lap','The dot meets a pit and falls in.'],[0.3,'Second lap','Nothing was recorded. Same pit, same fall.'],[0.5,'Remember','This time it leaves a marker before the pit.'],[0.6,'Third lap','The marker is the past, kept. The dot steers around.']]},
+ {id:'whole',fn:s16,dur:10,still:0.75,method:'mechanism',title:['The whole is greater','than the sum of its parts.'],who:'Aristotle',year:'c. 350 BC',source:'Metaphysics (paraphrase)',
+  context:'Aristotle asks what makes something one thing instead of a heap. His example is a syllable: "ba" is not just b plus a, because when you separate them the letters still exist and the syllable does not. Something about the arrangement is real in its own right.',
+  missed:'He never wrote "greater than". His wording is closer to the whole being something besides the parts. The claim is about a new kind of thing appearing, such as the ability to roll, and has nothing to do with quantity.',
+  beats:[[0,'Parts','Four arcs, four spokes, a hub. Push any of them and it only rocks.'],[0.3,'Assemble','Nothing is added. The same nine pieces are put in one particular arrangement.'],[0.56,'Whole','Now it rolls. Rolling belongs to the arrangement and to none of the pieces.']]},
+ {id:'water',fn:s17,dur:12,still:0.5,method:'literal metaphor',title:['Be water,','my friend.'],who:'Bruce Lee',year:'1971',source:'The Pierre Berton Show',
+  context:'Asked about his philosophy of martial arts in a television interview, Lee recited lines he had written for a character he played that year in the series Longstreet: empty your mind, be formless and shapeless, like water.',
+  missed:'It is not advice to be soft. In the same breath he says water can flow or it can crash. The idea comes from Taoist writing, where water is the weakest thing in the world and still wears down the hardest, because it never insists on one shape.',
+  beats:[[0,'Poured','Water into a cup. It becomes the cup.'],[0.25,'Rigid','Above, a block with one fixed shape meets a wall and stops.'],[0.3,'Bottle','Poured on, the same water becomes the bottle.'],[0.6,'Through','At the wall it thins, passes the slit and gathers again.'],[0.82,'Formless','It has no shape of its own, so every shape is open to it.']]},
+ {id:'less',fn:s18,dur:10,still:0.4,method:'form as content',title:['Less is','more.'],who:'Ludwig Mies van der Rohe',year:'20th century',source:'Motto; phrase from Browning, 1855',
+  context:'Mies made it the motto of modern architecture: steel, glass and open space, with everything inessential removed. The words are older. They appear in Robert Browning\'s 1855 poem Andrea del Sarto, and Mies is usually said to have picked the phrase up from his mentor Peter Behrens.',
+  missed:'Less was never cheaper or easier. His buildings used costly materials and obsessive detailing, because once the clutter is gone every remaining joint is on display. The architect Robert Venturi later answered with "Less is a bore".',
+  beats:[[0,'Everything','Twenty-nine things in the frame, all asking to be looked at. One of them is the point.'],[0.15,'Remove','Take away whatever is not the point. The orange mark itself never changes.'],[0.7,'More','One element. It now has the whole frame.']]},
+ {id:'villain',fn:s19,dur:11,still:0.8,method:'mechanism',title:['Die a hero,','or live long enough to become the villain.'],who:'Harvey Dent (written by J. & C. Nolan)',year:'2008',source:'The Dark Knight',
+  context:'District attorney Harvey Dent says it over dinner, defending the Roman practice of handing one man emergency power. He is reminded that the last man they appointed was Caesar, who never gave it up. Dent answers with the line.',
+  missed:'The film then tests the line on its speaker. Dent is the hero who lives long enough, and the ending turns on hiding that so the city can keep the round version of him. It describes drift under pressure, one defensible step at a time.',
+  beats:[[0,'Hero','Two copies of one round shape set out. Everyone agrees what it is.'],[0.25,'One ends here','One life stops early. It is remembered exactly as it was.'],[0.3,'The other continues','Each hard choice along the way adds a pair of small spikes. None of them looks decisive.'],[0.7,'Villain','Same shape, same start, a longer road.']]},
+ {id:'chocolates',fn:s20,dur:11,still:0.5,method:'literal metaphor',title:['Life is like','a box of chocolates.'],who:'Forrest Gump',year:'1994',source:'Forrest Gump (film)',
+  context:'Forrest says it on a bench at a bus stop, offering chocolates to a stranger and quoting his mother. The film that follows is the demonstration: a man with no plan is carried through decades of history he could not have predicted.',
+  missed:'On screen the line is in the past tense: his mama always said life was like a box of chocolates. And Winston Groom\'s 1986 novel opens with nearly the opposite thought, that being an idiot is no box of chocolates.',
+  beats:[[0,'Six boxes','Identical from outside. Nothing on the lid says what is in it.'],[0.12,'Choose','You only find out by opening.'],[0.84,'Again','Close them, and next round the contents are in a different order.']]}
+ ,{id:'perceived',fn:s21,dur:12,still:0.4,method:'point of view',title:['To be is','to be perceived.'],who:'George Berkeley',year:'1710',source:'Principles of Human Knowledge',
+  says:'An object is nothing over and above its being perceived, and perception never stops.',not:'Things blink out of existence when you look away.',
+  context:'Berkeley argued that we never meet matter itself, only what we see, touch and hear. So he dropped matter: an apple is its colour, taste and feel, as perceived. To exist, for anything that is not a mind, is to be perceived.',
+  missed:'The obvious objection is the tree nobody is looking at. Berkeley, a bishop, had an answer: everything is perceived at every moment by God, so nothing flickers. Samuel Johnson famously kicked a stone and said he refuted it thus, which misses the argument entirely.',
+  beats:[[0,'Perceived','Inside the gaze, things are solid. For Berkeley that is what being solid means.'],[0.2,'Look away','So what happens outside the gaze? The drawing shows the worry: outlines only.'],[0.6,'The other observer','His answer: nothing is ever unperceived. A constant gaze holds the whole room.'],[0.8,'Still there','The dot can look wherever it likes. Nothing flickers.']]},
+ {id:'essence',fn:s22,dur:12,still:0.8,method:'mechanism',title:['Existence','precedes essence.'],who:'Jean-Paul Sartre',year:'1945',source:'Existentialism Is a Humanism',
+  says:'A made thing has its purpose before it exists; a person exists first and becomes something through choices.',not:'A person ends up shapeless, or is shaped by someone else at the end.',
+  context:'Sartre\'s example is a paper-knife. Someone had the idea of it, and its purpose, before any knife was made, so its essence came before its existence. If there is no designer of human beings, he says, then people are the reverse case: they turn up first and define themselves afterwards.',
+  missed:'It is a demand as much as a description. If nothing fixed what you are in advance, there is no blueprint to blame. Sartre says man is nothing else but what he makes of himself, and that this responsibility is exactly what people try to escape.',
+  beats:[[0,'A made thing','The paper-knife is designed first. Its purpose exists before it does.'],[0.15,'Then built','The object is filled in to match the plan. Essence came first.'],[0.42,'A person','The dot simply appears. No plan, no outline.'],[0.5,'Choices','Each choice is a stroke. The dashed stubs are the roads not taken.'],[0.9,'Essence','The outline exists only now, and the dot drew it.']]},
+ {id:'abyss',fn:s23,dur:11,still:0.75,method:'mechanism',title:['Stare into the abyss,','and the abyss stares back.'],who:'Friedrich Nietzsche',year:'1886',source:'Beyond Good and Evil, §146',
+  says:'Long attention to something dark changes the one paying attention.',not:'Looking is instantly fatal, or the dark thing attacks.',
+  context:'The aphorism has two halves. The first warns that whoever fights monsters should take care not to become one in the process. The second is the famous image: gaze long into an abyss and the abyss gazes also into you.',
+  missed:'The key word is long. Nietzsche is not telling anyone to look away; he spent his life looking. The warning is about what sustained opposition does to the opponent, which is why the first half is about fighting.',
+  beats:[[0,'Look','A dot studies something dark. Attention runs one way.'],[0.4,'It looks back','Stay long enough and attention runs both ways.'],[0.5,'Changed','The observer begins to take on what it studies.'],[0.9,'Alike','Nothing attacked it. It only kept looking.']]},
+ {id:'why',fn:s24,dur:11,still:0.7,method:'mechanism',title:['He who has a why','can bear almost any how.'],who:'Friedrich Nietzsche',year:'1888',source:'Twilight of the Idols',
+  says:'The same burden can be carried when there is a reason to carry it.',not:'Purpose makes the burden lighter, or makes anything at all bearable.',
+  context:'It is one of the short maxims that open the book: if we have our own why of life, we can get along with almost any how. The psychiatrist Viktor Frankl made it famous by quoting it to describe who endured the concentration camps.',
+  missed:'Two small words do the work. "Own": the why has to be yours, not one handed to you. And "almost": Nietzsche did not claim purpose makes people unbreakable. In the drawing both loads read 40 the whole time.',
+  beats:[[0,'Same load','Two dots, two identical weights.'],[0.25,'No why','With nothing ahead, the upper dot slows and stops under it.'],[0.5,'A why','The lower dot has a point to reach. The weight is the same 40.'],[0.85,'Borne','It arrives. The load never got lighter.']]},
+ {id:'habit',fn:s25,dur:12,still:0.9,method:'mechanism',title:['We are what','we repeatedly do.'],who:'Will Durant, on Aristotle',year:'1926',source:'The Story of Philosophy',
+  says:'Character is built by repetition, until the habit does the steering.',not:'A single act defines you, or that the groove is good or bad in itself.',
+  context:'Aristotle held that the virtues are not inborn. We become just by doing just things and brave by doing brave things, the way a builder becomes a builder by building. Durant compressed this into one line, adding that excellence is not an act but a habit.',
+  missed:'The sentence is Durant\'s, not Aristotle\'s, though it is a fair summary. And it cuts both ways: the same mechanism that builds a virtue builds a vice. The groove in the drawing has no moral colour.',
+  beats:[[0,'Once','One crossing leaves a faint line. It could have gone anywhere.'],[0.17,'Again','The same rough route a second and third time. A groove forms.'],[0.5,'Habit','The crossings now barely differ. The groove does some of the steering.'],[0.83,'Character','Pushed aside, the dot slides back in. It has become its route.']]},
+ {id:'thyself',fn:s26,dur:11,still:0.6,method:'point of view',title:['Know','thyself.'],who:'Delphic maxim',year:'c. 6th century BC',source:'Temple of Apollo at Delphi',
+  says:'The one thing inquiry tends to skip is the inquirer.',not:'Knowing the world is worthless.',
+  context:'The words were carved at the entrance to the temple at Delphi, where Greeks came to consult the oracle. Socrates took them as his programme: he said he had no time for other puzzles while he still did not know himself.',
+  missed:'For the Greeks who carved it, the first meaning was probably humbler: know what you are, a mortal and not a god, before you walk in and ask for anything. Self-discovery in the modern sense came later.',
+  beats:[[0,'Look out','The dot scans its surroundings. Everything the beam touches gets mapped.'],[0.55,'Blind spot','The map is complete except for one place: where the scanner stands.'],[0.65,'Turn in','The beam has to be pointed back at its source.'],[0.9,'Known','The last thing on the map is the mapper.']]},
+ {id:'silent',fn:s27,dur:12,still:0.55,method:'literal metaphor',title:['Whereof one cannot speak,','thereof one must be silent.'],who:'Ludwig Wittgenstein',year:'1921',source:'Tractatus Logico-Philosophicus, 7',
+  says:'Language has a limit, and past it sentences state nothing.',not:'What lies past the limit is unimportant or unreal.',
+  context:'It is the last sentence of the Tractatus and the only line of its seventh section. The book argues that language can picture facts, and that ethics, value and the meaning of life are not facts. Trying to state them produces nonsense.',
+  missed:'He did not think the unsayable was unimportant. He told a publisher that the book had two parts, the one he wrote and everything he had not written, and that the second part was the important one.',
+  beats:[[0,'Inside language','Where the grid reaches, names stick to things.'],[0.35,'The edge','The grid stops. The world does not.'],[0.45,'Try anyway','Names placed out here have nothing to hold on to.'],[0.8,'Silence','The dot stops naming. What is out there is still there.']]},
+ {id:'razor',fn:s28,dur:12,still:0.7,method:'mechanism',title:['The simplest explanation','is usually the right one.'],who:'After William of Ockham',year:'14th century',source:'Occam\'s razor (paraphrase)',
+  says:'Among explanations that fit, prefer the one that assumes least; it tends to survive new evidence.',not:'The simplest story is always true, or complicated things never happen.',
+  context:'Ockham, a Franciscan friar and logician, kept insisting that nothing should be assumed without necessity. Later writers named the habit his razor, for shaving away what an explanation does not need.',
+  missed:'It is a rule for choosing among explanations that fit equally well, and it promises nothing. The best-known wording, that entities should not be multiplied beyond necessity, is not found in his surviving works.',
+  beats:[[0,'Six points','Some observations.'],[0.12,'Three stories','All three fit. The wiggly one passes through every point exactly.'],[0.4,'New evidence','Fresh points arrive. A story that assumed more has more ways to be wrong.'],[0.75,'Razor','Cut the stories that needed the most. It is a rule of thumb: sometimes the world really is the complicated one.']]},
+ {id:'simpler',fn:s29,dur:12,still:0.4,method:'mechanism',title:['As simple as possible,','but not simpler.'],who:'Attributed to Albert Einstein',year:'1933 / 1950',source:'Paraphrase of an Oxford lecture',
+  says:'Remove what does no work, and stop at the point where removing more breaks the thing.',not:'Simpler is always better, or that the ornate version was wrong.',
+  context:'In a 1933 lecture at Oxford Einstein said the goal of theory is to make its basic elements as simple and as few as possible without giving up a single piece of experience. The snappy version appeared in 1950, when the composer Roger Sessions reported it as something Einstein had said "in effect".',
+  missed:'Everyone remembers the first half. The second half is the warning: there is a floor, and below it you are no longer describing the same thing. The triangle in the drawing has fewer parts than the ring and has stopped being a wheel.',
+  beats:[[0,'Ornate','Everything on it. It rolls.'],[0.16,'Plain','Take off what does no work. It rolls exactly the same.'],[0.32,'As simple as possible','A bare ring. Still rolls.'],[0.48,'Simpler still','Fewer corners. First it lurches, then it stops.'],[0.8,'Not simpler','One step back. That is where to stop.']]},
+ {id:'correlation',fn:s30,dur:12,still:0.45,method:'mechanism',title:['Correlation','is not causation.'],who:'Statistics maxim',year:'c. 1900',source:'No single author',
+  says:'Two things moving together does not show that one moves the other; something else may move both.',not:'A correlation means nothing, or the data is wrong.',
+  context:'Once statisticians could measure how tightly two quantities move together, they had to keep warning people what the number does not say. The standard classroom case is ice cream and sunburn: both go up in the same weeks, and neither causes the other.',
+  missed:'The pattern is real and worth having; it tells you where to look. What it cannot tell you is where the arrow goes. The test in the drawing is the honest one: change one thing by hand and see whether the other follows.',
+  beats:[[0,'Together','Ice cream sales and sunburns rise and fall in step.'],[0.3,'Test it','Force ice cream sales up by hand. Sunburns do not follow.'],[0.6,'The third thing','Sunshine was moving both.'],[0.75,'The real lever','Push that, and both respond. The pattern was real; the arrow was in the wrong place.']]}
+ ,{id:'island',fn:s31,dur:11,still:0.6,method:'literal metaphor',title:['No man is','an island.'],who:'John Donne',year:'1624',source:'Devotions upon Emergent Occasions',
+  says:'People who look separate are one piece underneath, so a loss to one makes the whole smaller.',not:'Individuals are not distinct from each other.',
+  context:'Donne wrote it while seriously ill, listening to a church bell toll for someone else\'s funeral. Every person, he says, is a piece of the continent; if the sea washes away a single clod, Europe is the less.',
+  missed:'It ends with the other line everyone knows: never send to ask for whom the bell tolls, because it tolls for you. The passage is less about friendship than about death. Another person\'s is partly your own.',
+  beats:[[0,'Islands','Four separate islands, one inhabitant each.'],[0.25,'Lower the water','The sea is only a surface.'],[0.55,'One land','Underneath they were never separate. The peaks are still four peaks.'],[0.68,'A loss','A piece breaks from one peak, and the whole is smaller by it.']]},
+ {id:'families',fn:s32,dur:11,still:0.8,method:'mechanism',title:['All happy families are alike;','each unhappy family is unhappy in its own way.'],who:'Leo Tolstoy',year:'1877',source:'Anna Karenina, first sentence',
+  says:'Success needs every condition met at once; one missing condition is enough to fail, so failures differ.',not:'Happy families are dull, or identical in every respect.',
+  context:'It is the opening line of the novel, which then follows several marriages as they hold or come apart. The idea underneath is structural: a good outcome requires many things to go right together, and there are far more ways to miss one than to hit them all.',
+  missed:'Scientists borrowed it as the Anna Karenina principle. Jared Diamond used it to explain why so few wild animals were ever domesticated: a candidate has to pass every test, and failing any single one rules it out.',
+  beats:[[0,'Six conditions','Each frame stands only while all six pins are in.'],[0.25,'One pin','Pull one, and the frame fails.'],[0.4,'A different pin','Pull another, and it fails in a different shape.'],[0.7,'Alike and unlike','The top row has one way to stand. The bottom row has six ways to fall.']]},
+ {id:'road',fn:s33,dur:12,still:0.92,method:'point of view',title:['The road','not taken.'],who:'Robert Frost',year:'1915',source:'Poem, The Atlantic Monthly',
+  says:'The two roads were about the same; the difference is added later, in the telling.',not:'Taking the unusual path is what made the difference.',
+  context:'A walker meets a fork in a wood and has to choose. The poem is careful to say the two paths were worn about equally and lay equally covered in leaves that morning. Only in the last stanza does the speaker imagine how he will tell it years from now.',
+  missed:'It is usually read as praise for going your own way. Frost wrote it partly to tease his friend Edward Thomas, who on their walks always regretted the path they had not chosen. And the title names the other road, the one he did not take.',
+  beats:[[0,'Two roads','Both about equally worn. The poem says so twice.'],[0.3,'Choose','One has to be taken. The other is kept for another day that will probably not come.'],[0.55,'Years later','The story gets told.'],[0.65,'The edit','In the telling, the chosen road becomes the lonely one, and that becomes the reason for everything.']]},
+ {id:'glitters',fn:s34,dur:12,still:0.5,method:'mechanism',title:['All that glitters','is not gold.'],who:'William Shakespeare',year:'c. 1597',source:'The Merchant of Venice',
+  says:'Shine tells you nothing about substance; you have to test it.',not:'Nothing shiny is ever gold, or shine is a bad sign.',
+  context:'Portia\'s suitors must choose between caskets of gold, silver and lead. The Prince of Morocco picks gold, and inside finds a skull holding a scroll that begins with this line. The right casket was the lead one.',
+  missed:'Shakespeare wrote "glisters", and the proverb was old before he used it. The grammar also misleads modern ears: it means not everything that glitters is gold, which leaves room for some of it to be. One disc in the drawing is.',
+  beats:[[0,'Five discs','All five glitter the same.'],[0.08,'Weigh them','Each goes on the scale against a test weight. Most are hollow.'],[0.4,'One is gold','The third drops the pan. It looked exactly like the others.'],[0.88,'Not all','Glitter was never the evidence. Weight was.']]},
+ {id:'pen',fn:s35,dur:11,still:0.7,method:'mechanism',title:['The pen is mightier','than the sword.'],who:'Edward Bulwer-Lytton',year:'1839',source:'Richelieu; Or the Conspiracy',
+  says:'Force acts only where it lands; writing travels from mind to mind and reaches far more.',not:'Force does nothing at all.',
+  context:'In the play, Cardinal Richelieu learns of a plot against him. As a priest he cannot take up a sword against his enemies, so he reaches for a pen to sign an order instead, and says the line.',
+  missed:'The full line carries a condition people drop: beneath the rule of men entirely great, the pen is mightier than the sword. Bulwer-Lytton made the pen\'s power depend on who is governing.',
+  beats:[[0,'Sword','One swing moves the one dot it touches.'],[0.38,'Pen','A single written mark.'],[0.45,'Read','One dot takes it in, then its neighbours, then theirs.'],[0.88,'Reach','The sword moved one. The mark reached all twenty.']]},
+ {id:'wander',fn:s36,dur:12,still:0.7,method:'point of view',title:['Not all those who wander','are lost.'],who:'J.R.R. Tolkien',year:'1954',source:'The Fellowship of the Ring',
+  says:'A path that looks aimless up close can be purposeful when seen whole.',not:'Every wanderer has a purpose, or the direct road is wrong.',
+  context:'The line comes from a verse about Aragorn, a ranger who looks like a rough vagrant and is in fact heir to a throne. The whole poem is built from the same move: things that look worthless or finished and are not.',
+  missed:'The word doing the work is "not all". Tolkien is correcting a hasty judgment about one man, and leaves plenty of room for wanderers who really are lost. The drawing keeps one.',
+  beats:[[0,'Up close','A path with no visible plan.'],[0.35,'Pull back','Seen whole, it has been visiting every landmark on the way.'],[0.75,'Arrives','It reaches the same end as the straight road, having seen what that road missed.'],[0.88,'Not all','The dotted wanderer in the corner really is lost.']]},
+ {id:'step',fn:s37,dur:11,still:0.75,method:'mechanism',title:['A journey of a thousand miles','begins with a single step.'],who:'Laozi',year:'c. 4th century BC',source:'Tao Te Ching, chapter 64',
+  says:'Anything large starts with one small act actually done; planning does not count as starting.',not:'The first step is most of the journey, or the rest is easy.',
+  context:'The chapter is about dealing with things while they are small. A tree too wide to embrace grows from a tiny shoot; a tower of nine storeys rises from a heap of earth; a journey of a thousand li begins beneath the feet.',
+  missed:'"Begins beneath the feet" is the closer translation, and it changes the emphasis: the start is the ground you are already standing on, not a grand first stride. The same chapter warns that people usually fail when they are almost finished.',
+  beats:[[0,'A thousand miles','The whole distance on one ruler. The dot is at zero.'],[0.08,'Plans','Plans pile up. The distance covered stays at zero.'],[0.45,'One step','The first mark on the ruler, and the smallest one possible.'],[0.55,'And the next','Every later step is the same size as the first. There are a great many of them.']]},
+ {id:'link',fn:s38,dur:12,still:0.25,method:'mechanism',title:['A chain is only as strong','as its weakest link.'],who:'Proverb',year:'18th century',source:'Early form in Thomas Reid, 1786',
+  says:'The weakest part sets the limit for the whole; strengthening anything else changes nothing.',not:'The strong links are wasted, or the weak link is at fault.',
+  context:'The philosopher Thomas Reid used the image for arguments: in any chain of reasoning, the conclusion can be no better supported than the weakest step that leads to it, however solid the rest.',
+  missed:'The practical half is the part people skip. Effort spent on what is already strong buys nothing, and the only improvement that counts is at the weak point. Trial 2 in the drawing breaks at the same pull as trial 1.',
+  beats:[[0,'As built','Six links rated 9, one rated 3. It breaks at 3.'],[0.32,'Reinforce the strong','Raise the six good links to 14. It breaks at 3 again.'],[0.64,'Fix the weak one','Raise only the weak link. Now the whole chain holds.']]},
+ {id:'straw',fn:s39,dur:11,still:0.66,method:'mechanism',title:['The straw that broke','the camel\'s back.'],who:'Proverb',year:'17th century onward',source:'English proverb',
+  says:'The final small addition is no different from the rest; the whole accumulated load did the breaking.',not:'The last straw was the cause, or small loads are harmless.',
+  context:'The proverb exists in many languages and in older versions involving a feather and a horse. It describes a familiar moment: something collapses, and the thing that happened just before looks absurdly small.',
+  missed:'We blame the last straw because it is the one we saw. The drawing weighs it against the first: both are 1. What broke the back was twenty, and nineteen of them went unnoticed.',
+  beats:[[0,'One straw','Each straw weighs the same. The back barely notices.'],[0.2,'More','The load gauge climbs. Nothing looks wrong.'],[0.7,'The last one','Identical to the others. The back breaks.'],[0.82,'The cause','First straw and last straw weigh the same. The load was all twenty.']]},
+ {id:'eye',fn:s40,dur:12,still:0.4,method:'mechanism',title:['An eye for an eye','leaves the whole world blind.'],who:'Attributed to Gandhi',year:'20th century',source:'No record in his writings',
+  says:'If every injury is answered with an equal injury, the answering does not stop until everyone is harmed.',not:'The first blow is acceptable, or that nothing should be done about harm.',
+  context:'The saying sums up the case for non-retaliation: matched revenge looks fair at each step and ruinous as a whole. It is tied to Gandhi\'s name because it fits his method, and the 1982 film Gandhi has him say it.',
+  missed:'There is no evidence he said it. His biographer Louis Fischer used a version of the phrase in 1950 to describe Gandhi\'s outlook, without presenting it as a quotation, and similar wording appears in a Canadian parliamentary debate in 1914.',
+  beats:[[0,'A blow','Side A takes an eye from side B.'],[0.1,'Answered','B answers in kind. Then A answers that.'],[0.5,'Blind','Eight blows, each one fair by the rule. Nobody is left who can see.'],[0.6,'Again','The same first blow.'],[0.72,'Not answered','One dot does not strike back. The harm done stays done, and it goes no further.']]}
+ ,{id:'spoon',fn:s41,dur:12,still:0.6,method:'point of view',title:['There is','no spoon.'],who:'The Wachowskis',year:'1999',source:'The Matrix',
+  says:'What looks like the object changing is the frame you see it through changing.',not:'Nothing is real, or objects can be bent by wishing.',
+  context:'Waiting to meet the Oracle, Neo watches a child bend a spoon by looking at it. The child tells him not to try to bend the spoon, because that is impossible. Realise instead that there is no spoon, and then you will see that what bends is yourself.',
+  missed:'Inside the story it is literally true: the spoon is part of a simulation, so there is nothing there to push against. The useful part is where the effort goes. He is told to stop working on the object and work on his own picture of it.',
+  beats:[[0,'It bends','A bar appears to bend, and the bend travels along it.'],[0.4,'Show the grid','The space around it is what is bending. In its own coordinates the bar has not moved.'],[0.8,'Let go','Stop bending the view, and the bar is straight, as it always was.']]},
+ {id:'try',fn:s42,dur:12,still:0.7,method:'mechanism',title:['Do or do not.','There is no try.'],who:'Yoda',year:'1980',source:'The Empire Strikes Back',
+  says:'An attempt made while holding something back is its own third thing, and it fails in a predictable place.',not:'Failure is impossible, or declining is shameful.',
+  context:'Luke\'s ship has sunk in a swamp. Told to lift it out with the Force, he says he will give it a try. Yoda cuts him off with the line. Luke tries, half believing, and fails; Yoda then raises the ship himself, and Luke says he does not believe it. That, Yoda says, is why he failed.',
+  missed:'"Do not" is offered as a real option. The line is not against stopping, or against failing. It is against the hedge: starting while already holding on to the excuse.',
+  beats:[[0,'Three options','Stay, try, or do. The hollow dot stays, and that is a real choice.'],[0.06,'Try','Run at the gap while keeping a line back to safety. It falls short.'],[0.3,'Try again','The same holding back, the same spot.'],[0.56,'Do','Let go of the line. A full run.'],[0.84,'Across','Committing did not guarantee the landing. Holding back guaranteed the fall.']]},
+ {id:'beyond',fn:s43,dur:10,still:0.55,method:'form as content',title:['To infinity','and beyond.'],who:'Buzz Lightyear',year:'1995',source:'Toy Story',
+  says:'The line promises a place past the last possible place, and means it.',not:'Infinity really has a far side.',
+  context:'It is the catchphrase of a toy astronaut who does not know he is a toy. He believes he is a real space ranger on a real mission, and says it before leaping off a bed in the full expectation of flying.',
+  missed:'It is nonsense, and that is why it works. Nothing lies beyond infinity. The line is funny when he first says it and moving by the end, when he knows exactly what he is and says it anyway.',
+  beats:[[0,'Count','1, 10, 100, 1 000. Each mark is ten times the last, squeezed toward the edge.'],[0.6,'Infinity','The edge of the drawing stands in for infinity. There is no further mark to reach.'],[0.7,'And beyond','The dot goes anyway, out of the drawing.']]},
+ {id:'leap',fn:s44,dur:12,still:0.8,method:'point of view',title:['One small step for man,','one giant leap for mankind.'],who:'Neil Armstrong',year:'1969',source:'Apollo 11, from the Moon',
+  says:'One person\'s small act can be the visible end of an enormous collective effort.',not:'The step itself was large, or one man did it.',
+  context:'Armstrong said it as his boot touched the lunar surface on 20 July 1969, with a large share of the world listening live. The step down from the ladder was under a metre.',
+  missed:'He meant to say "for a man", which is the version that makes sense: small for one person, giant for the species. The "a" is missing from the recording. Behind the step stood the Apollo programme, which at its peak employed around 400,000 people.',
+  beats:[[0,'Up close','One dot at the end of a line of marks.'],[0.12,'The step','It steps down onto new ground. One unit long.'],[0.3,'Pull back','The line it stepped from keeps going.'],[0.62,'The leap','Six hundred marks, each standing for several hundred people. The step was the last of them.']]},
+ {id:'butterfly',fn:s45,dur:11,still:0.5,method:'mechanism',title:['Float like a butterfly,','sting like a bee.'],who:'Muhammad Ali',year:'1964',source:'Before the first Liston fight',
+  says:'Be impossible to predict until the one moment you commit, then be direct.',not:'Moving at random wins by itself, or the strike alone does.',
+  context:'Ali, then still Cassius Clay, chanted it with his cornerman Drew "Bundini" Brown in the run-up to his 1964 title fight against Sonny Liston, who was heavily favoured. Clay won.',
+  missed:'It is a precise description of a method. He kept his hands low and stayed out of reach on his feet, so opponents punched at where he had been. The floating was the defence, and it set up the jab.',
+  beats:[[0,'Float','The dot drifts. The box is the opponent\'s best guess at where it is.'],[0.3,'Unreadable','Every guess is built from where it just was, and it is never there.'],[0.72,'Sting','One straight line to the target.'],[0.77,'Hit','Straight lines are easy to predict. This one was over before the guess caught up.']]},
+ {id:'fittest',fn:s46,dur:12,still:0.5,method:'mechanism',title:['Survival','of the fittest.'],who:'Herbert Spencer',year:'1864',source:'Principles of Biology',
+  says:'What survives is whatever fits the conditions of the moment, and conditions change.',not:'The strongest win, or survivors deserve it.',
+  context:'Spencer coined the phrase after reading Darwin, as his own summary of natural selection. Darwin liked it enough to adopt it in later editions of On the Origin of Species.',
+  missed:'"Fit" is the tailor\'s word and has nothing to do with the gym: suited to these conditions, here, now. The strongest shape in the drawing is out in round one, and by round three it would have passed, had it still existed.',
+  beats:[[0,'Round one','Six shapes, one narrow opening. The largest does not fit.'],[0.32,'Round two','The opening changes. One of the two survivors is now the wrong shape.'],[0.64,'Round three','A wide opening. Everything would pass, and only one kind is left to do it.']]},
+ {id:'reaction',fn:s47,dur:12,still:0.2,method:'mechanism',title:['For every action there is','an equal and opposite reaction.'],who:'Isaac Newton',year:'1687',source:'Principia, third law of motion',
+  says:'Forces come in pairs: when one body pushes another, it is pushed back just as hard.',not:'The two forces cancel, so nothing moves.',
+  context:'It is the third of Newton\'s laws of motion. His own examples are plain: press a stone with your finger and the stone presses your finger; a horse pulling a stone is drawn back toward the stone as much as the stone toward the horse.',
+  missed:'The two forces act on different bodies, which is why they never cancel. Each body gets one of the pair and moves according to its own mass. In everyday speech the phrase has drifted to mean that consequences follow, which is a different idea.',
+  beats:[[0,'Two bodies','A light dot and a block four times heavier, touching.'],[0.07,'Push','One push. Two arrows of the same length, one on each body.'],[0.14,'Apart','Both move. The light one four times as fast.'],[0.54,'A wall','Push on something attached to a planet.'],[0.66,'Still a pair','The wall is pushed just as hard. It is too heavy for that to show.']]},
+ {id:'money',fn:s48,dur:12,still:0.7,method:'mechanism',title:['Time is','money.'],who:'Benjamin Franklin',year:'1748',source:'Advice to a Young Tradesman',
+  says:'Idle time has a cost you never see: the earnings that did not happen.',not:'Idleness destroys money you already have.',
+  context:'Franklin\'s example is exact. A man who can earn ten shillings in a day and sits idle for half of it may spend only sixpence on his amusement. He should not count that as the whole expense: he has also thrown away five shillings.',
+  missed:'He is describing what economists later named opportunity cost. The coins in the dashed outline are the point of the drawing: they were never in anyone\'s hand, so nobody feels them go.',
+  beats:[[0,'Two days','Two workers, each able to earn ten shillings a day.'],[0.05,'Morning','Both earn. The stacks match.'],[0.4,'Afternoon','One stops. His stack stops too, and sixpence goes on amusement.'],[0.78,'The bill','Sixpence was the cost he saw. Five shillings was the cost.']]},
+ {id:'picture',fn:s49,dur:12,still:0.55,method:'form as content',title:['A picture is worth','a thousand words.'],who:'Popularised by Fred R. Barnard',year:'1921',source:'Printers\' Ink (advertising trade journal)',
+  says:'Shape and spatial relation are far cheaper to show than to describe.',not:'Pictures always beat words.',
+  context:'Barnard was selling advertising space on the sides of streetcars. His trade-press ads argued that an image does more than copy, first as "one look is worth a thousand words", and a few years later as a picture worth ten thousand.',
+  missed:'Versions of the line were already going round American advertising a decade earlier. Barnard presented his as an ancient Asian proverb so that people would take it seriously, and later said so. And it only runs one way: try drawing "maybe", "not" or "next Tuesday".',
+  beats:[[0,'Describe it','Try to specify a shape in words. Each bar is two words.'],[0.3,'Closer','Hundreds of words in, the listener\'s guess is still only close.'],[0.62,'Show it','One stroke.'],[0.84,'The other way','Now draw "maybe". Some things only words can carry.']]},
+ {id:'carpe',fn:s50,dur:12,still:0.3,method:'literal metaphor',title:['Carpe diem.','Seize the day.'],who:'Horace',year:'23 BC',source:'Odes, book 1, poem 11',
+  says:'Only today can be acted in; what is left for tomorrow goes down with today.',not:'Be reckless, or the future does not matter.',
+  context:'The poem is addressed to a woman who has been consulting fortune-tellers about how long they will live. Horace tells her to stop asking, strain the wine, and cut long hopes down to fit a short life. Even as we speak, he says, time is running away.',
+  missed:'Carpe is a gardener\'s verb: to pluck, as with ripe fruit. "Seize" makes it sound like a raid. The full line adds: trusting as little as possible in tomorrow. It is an argument against postponing, and has little to do with recklessness.',
+  beats:[[0,'Day one','Today is the only solid tile. The dot looks ahead, and the fruit goes down with the day.'],[0.2,'Day two','This time it plucks. The fruit is kept.'],[0.4,'Day three','Plucked again.'],[0.6,'Day four','Looking at tomorrow again. Lost again.'],[0.8,'Day five','Tomorrow was never a tile it could stand on.']]}
+];
+const CLAIMS={
+ knowledge:['Understanding how things work gives leverage over them.','Knowledge makes you bigger or stronger in itself.'],
+ 'other-people':['Being watched and judged by others fixes what you are.','Other people are simply unpleasant company.'],
+ cogito:['The act of doubting proves that a doubter exists.','Thinking creates you, or the world is unreal.'],
+ river:['The river persists by constantly changing its water.','The river is an illusion, or only the person stepping in has changed.'],
+ chains:['In society everyone depends on the will of others, masters included.','The chains are imposed by one villain, or people should go back to nature.'],
+ medium:['The form of delivery reshapes the audience whatever the content.','The content does not matter at all.'],
+ examined:['Only by stopping to look at your life can you see its pattern and choose.','Routine is bad in itself.'],
+ power:['The more you can affect, the more your carelessness costs others.','Power is bad, or the powerful mean harm.'],
+ stronger:['Surviving damage can harden you.','You come out unharmed, or it always works.'],
+ pass:['Good moments and bad ones recede at the same pace.','Nothing matters, or only the bad passes.'],
+ nothing:['The more you know, the more open questions you can see.','Learning is pointless.'],
+ fear:['Panic can itself produce the collapse it fears.','There were no real problems.'],
+ giants:['Earlier work lets you see further than its makers could.','You are bigger than them, or height brings the view closer.'],
+ map:['A description leaves things out, and you cannot walk on it.','Maps are useless.'],
+ past:['Without a record, the same mistake comes round again.','Remembering guarantees success.'],
+ whole:['Arrangement gives abilities that no single part has.','Something extra was added to the parts.'],
+ water:['Having no fixed shape gets you through what stops the rigid.','Be weak or passive.'],
+ less:['Removing what is not the point gives the point the whole frame.','The point itself got bigger, or emptiness is the goal.'],
+ villain:['A long road of small compromises changes what you are.','One choice does it, or the hero was bad from the start.'],
+ chocolates:['You cannot tell the outcome from outside; you find out by choosing.','All outcomes are good ones.']
+};
+SAY.forEach(s=>{if(CLAIMS[s.id]){s.says=CLAIMS[s.id][0];s.not=CLAIMS[s.id][1];}});
+/* ---------- B views: abstract ---------- */
+function a38(c,t,T){
+  const tt=t*12, k=Math.min(2,Math.floor(t/0.32)), u=sg(t,k*0.32,k*0.32+0.32), up=ez(sg(u,0.05,0.4));
+  const S=[9,9,9,3,9,9,9].map((s,i)=>k===1&&i!==3?lerp(9,14,up):k===2&&i===3?lerp(3,9,up):s), mn=Math.min.apply(null,S);
+  tagc(c,40,52,['Trial 1 · as built','Trial 2 · widen the wide sections','Trial 3 · widen the narrow one'][k]);
+  for(let i=0;i<7;i++){const x0=60+i*40,h=S[i]*3.2,col=i===3?ACC:INK,lw=i===3?2.6:1.5;
+    seg(c,x0,150-h,x0+40,150-h,col,lw);seg(c,x0,150+h,x0+40,150+h,col,lw);
+    if(i<6){const h2=S[i+1]*3.2;seg(c,x0+40,150-h,x0+40,150-h2,INK,1.5);seg(c,x0+40,150+h,x0+40,150+h2,INK,1.5);}
+    lab(c,x0+20,150+S[i]*3.2+12,pad(Math.round(S[i])),'center');}
+  let inn=0,out=0;c.lineDashOffset=-tt*22;c.setLineDash([6,5]);
+  for(let m=0;m<7;m++)[-1,1].forEach(sn=>{const off=(m+0.5)*6.4; if(off>=S[0]*3.2)return; inn++;
+    let stop=7;for(let i=0;i<7;i++){if(off>=S[i]*3.2){stop=i;break;}}
+    const x1=stop===7?372:60+stop*40-3; if(stop===7)out++;
+    seg(c,30,150+sn*off,x1,150+sn*off,INK,1.1);
+    if(stop<7){c.setLineDash([]);seg(c,x1,150+sn*off-2.5,x1,150+sn*off+2.5,INK,1.6);c.setLineDash([6,5]);}});
+  c.setLineDash([]);c.lineDashOffset=0;
+  lab(c,30,92,'In '+pad(inn));lab(c,372,92,'Out '+pad(out),'right');
+  lab(c,24,288,'Narrowest section '+pad(Math.round(mn))+' · Lanes in '+pad(inn)+' · Lanes out '+pad(out)+' · Blocked '+pad(inn-out));
+}
+function a40(c,t,T){
+  const pass=t<0.56?0:1, R=pass?(t>=0.64?0:-1):(t<0.05?-1:(t-0.05)/0.43*13);
+  tagc(c,40,40,pass?'Again · one of them does not pass it on':'Every blow is answered');
+  let lit=0;
+  for(let ci=0;ci<12;ci++)for(let ri=0;ri<8;ri++){const x=62+ci*25,y=64+ri*25,d=Math.abs(ci-3)+Math.abs(ri-4);
+    if(d<=R){c.fillStyle=INK;c.fillRect(x-5,y-5,10,10);}
+    else{lit++;const hero=pass&&ci===4&&ri===4&&t>=0.68;ring(c,x,y,4.5,hero?ACC:INK,hero?2.6:1.1);dot(c,x,y,1.6,INK);}}
+  if(pass&&t>=0.72)lab(c,200,256,'It stops at one','center');
+  if(!pass&&t>=0.5)lab(c,200,256,'Fair at every step · dark everywhere','center');
+  lab(c,24,288,'Lights still on '+pad(lit)+' / 96');
+}
+function a39(c,t,T){
+  const broke=t>=0.7, n=broke?20:Math.min(19,Math.floor(sg(t,0.05,0.7)*20+1e-6)), e=ez(sg(t,0.7,0.78));
+  seg(c,50,230,250,230,INK,1);seg(c,50,230,50,90,INK,1);
+  c.setLineDash([3,4]);seg(c,40,110,262,110,INK,1);c.setLineDash([]);lab(c,266,110,'Limit');
+  for(let i=0;i<n;i++){const x=50+i*9.5,y=230-i*6, hot=i===19||(i===0&&t>=0.82);
+    c.beginPath();c.moveTo(x,y);c.lineTo(x,y-6);c.lineTo(x+9.5,y-6);c.strokeStyle=hot?ACC:INK;c.lineWidth=hot?3:1.6;c.stroke();}
+  lab(c,150,246,'Additions, each the same size','center');
+  for(let w=0;w<6;w++){const a0=w*TAU/6,a1=a0+TAU/6,am=a0+TAU/12,ox=14*e*Math.cos(am),oy=14*e*Math.sin(am);
+    c.beginPath();c.moveTo(322+ox,150+oy);c.arc(322+ox,150+oy,38,a0,a1);c.closePath();c.fillStyle=MARK;c.fill();
+    if(broke){c.strokeStyle=INK;c.lineWidth=1.4;c.stroke();}}
+  if(!broke)ring(c,322,150,38,INK,2);
+  lab(c,322,204,broke?'System · broken':'System · no sign of strain','center');
+  if(t>=0.82)lab(c,150,76,'First step 1 · last step 1','center');
+  lab(c,24,288,'Additions '+pad(n)+' · Total '+pad(n)+' / 20 · Each addition 01');
+}
+function a31(c,t,T){
+  const X=[80,160,240,320], mask=lerp(122,268,ez(sg(t,0.25,0.55))), tau=t-0.68, loss=ez(sg(t,0.68,0.76));
+  seg(c,60,218,340,218,INK,4);X.forEach(x=>seg(c,x,112,x,218,INK,1.6));lab(c,200,236,'Shared base','center');
+  c.fillStyle=BG;c.fillRect(0,mask,400,300-mask);seg(c,24,mask,376,mask,INK,1);lab(c,376,mask-7,'Surface','right');
+  let links=0;if(mask>216)links=4;
+  X.forEach((x,j)=>{const d=0.03+0.045*Math.abs(j-2), dip=tau>0?6*Math.sin(Math.PI*sg(tau,d,d+0.09)):0, r=j===2?lerp(15,8,loss):15;
+    dot(c,x,95+dip,r,j===1?ACC:BG);ring(c,x,95+dip,r,INK,1.8);lab(c,x,70,j===2?pad(Math.round(25-6*loss)):'25','center');});
+  if(loss>0)lab(c,240,54,'Loss here','center');
+  if(tau>0.1)lab(c,200,256,'Felt by all four','center');
+  lab(c,24,288,'Links visible '+pad(links)+' / 04 · Whole '+Math.round(100-6*loss));
+}
+function a35(c,t,T){
+  lab(c,24,52,'Force');lab(c,24,150,'Writing');seg(c,24,136,376,136,INK,0.6);
+  const hit=ez(sg(t,0.1,0.18));
+  dot(c,80,95,6,INK);dot(c,116+22*hit,95,6,BG);ring(c,116+22*hit,95,6,INK,1.5);
+  if(t>=0.1&&t<0.3){const p=sg(t,0.1,0.3);ring(c,98,95,8+22*p,INK,p<0.5?1.4:0.6);}
+  for(let g=0;g<6;g++){const x=190+g*30, on=t>=0.12+g*0.06;c.strokeStyle=INK;c.lineWidth=1;c.strokeRect(x,95-(on?5:0),18,on?5:0.01);}
+  lab(c,190,74,'Reached, beat by beat');lab(c,190,112,'01 · 01 · 01 · 01 · 01 · 01');
+  let tot=0;
+  for(let g=0;g<=5;g++){ if(t<0.38+g*0.085)break; const n=1<<g, x=58+g*58; tot+=n;
+    for(let k=0;k<n;k++){const y=208+(k-(n-1)/2)*(104/n);
+      if(g>0){const pn=n>>1, py=208+((k>>1)-(pn-1)/2)*(104/pn);seg(c,x-58,py,x,y,INK,0.7);}
+    }}
+  for(let g=0;g<=5;g++){ if(t<0.38+g*0.085)break; const n=1<<g, x=58+g*58; for(let k=0;k<n;k++)dot(c,x,208+(k-(n-1)/2)*(104/n),Math.max(1.6,6-g*0.9),ACC);}
+  lab(c,24,288,'Force reached 0'+(hit>0?1:0)+', then stopped · Writing reached '+pad(tot)+(tot>=63?' and still doubling':''));
+}
+function a5(c,t,T){
+  const tt=t*12, D=[200,150];
+  const H=[[-0.953,-0.302,220,26,'Need',0.18],[0.6,-0.8,240,24,'Opinion',0.3],[0.3,0.954,200,22,'Obedience',0.42]];
+  const clip=(P,n,m)=>{const out=[];for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length],da=n[0]*(a[0]-D[0])+n[1]*(a[1]-D[1])-m,db=n[0]*(b[0]-D[0])+n[1]*(b[1]-D[1])-m;
+    if(da<=0)out.push(a); if((da<0&&db>0)||(da>0&&db<0)){const f=da/(da-db);out.push([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]);}}return out;};
+  const region=full=>{let P=[[40,40],[360,40],[360,260],[40,260]];H.forEach(h=>{const m=full?h[3]:lerp(h[2],h[3],ez(sg(t,h[5],h[5]+0.1)));P=clip(P,h,m);});return P;};
+  const area=P=>{let s=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];s+=a[0]*b[1]-b[0]*a[1];}return Math.abs(s)/2;};
+  function unit(main,big){const P=region(!main), pct=area(P)/(320*220);
+    c.beginPath();P.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath();c.fillStyle=MARK;c.fill();c.save();c.clip();hatch(c,6);c.restore();
+    c.beginPath();P.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath();c.strokeStyle=INK;c.lineWidth=1.6;c.stroke();
+    if(main&&z>0.8)H.forEach(h=>{ if(t<h[5])return; const m=lerp(h[2],h[3],ez(sg(t,h[5],h[5]+0.1))), px=D[0]+h[0]*m, py=D[1]+h[1]*m;
+      seg(c,px-h[1]*300,py+h[0]*300,px+h[1]*300,py-h[0]*300,INK,0.8);lab(c,cl((px+h[0]*14)/400)*340+30,cl((py+h[1]*14)/300)*230+36,h[4],'center');});
+    const amp=60*Math.sqrt(pct);dot(c,D[0]+amp*Math.sin(tt*1.9)*0.9,D[1]+amp*Math.sin(tt*2.7+1)*0.55,big?11:7,main?ACC:INK);
+    return pct;}
+  const z=lerp(1,0.36,ez(sg(t,0.76,0.9)));
+  c.save();c.beginPath();c.rect(0,0,400,300);c.clip();c.translate(200,150);c.scale(z,z);c.translate(-200,-150);
+  if(z<0.999)for(let gx=-1;gx<=1;gx++)for(let gy=-1;gy<=1;gy++){ if(!gx&&!gy)continue;c.save();c.translate(gx*400,gy*300);c.strokeStyle=INK;c.lineWidth=1;c.strokeRect(40,40,320,220);unit(false,gx===1&&gy===-1);c.restore();}
+  c.strokeStyle=INK;c.lineWidth=1;c.strokeRect(40,40,320,220);
+  const pct=unit(true,false);c.restore();
+  lab(c,24,288,'Open region '+pad(Math.round(pct*100))+' % of the frame'+(z<0.999?' · View: everyone':''));
+}
+function a34(c,t,T){
+  const F=[0.12,0.08,0.96,0.15,0.1], sx=lerp(40,372,sg(t,0.1,0.6));let k=0;
+  seg(c,40,232,360,232,INK,1.2);
+  F.forEach((f,i)=>{const x=64+i*60, seen=sx>x+34; if(seen)k++;
+    if(seen){ if(i===2){c.fillStyle=ACC;c.fillRect(x,232-124*f,34,124*f);}else{c.save();c.beginPath();c.rect(x,232-124*f,34,124*f);c.clip();hatch(c,4);c.restore();} }
+    c.strokeStyle=INK;c.lineWidth=2;c.strokeRect(x,108,34,124);
+    for(let s=0;s<3;s++){const ax=x+5+s*12;seg(c,ax,102,ax,94,INK,1.2);}
+    lab(c,x+17,84,'Shine 100','center');lab(c,x+17,246,seen?'Inside '+pad(Math.round(f*100)):'Inside ?','center',seen?INK:MUTED);});
+  if(t>=0.1&&t<0.6){seg(c,sx,70,sx,262,INK,0.8);lab(c,sx,62,'Scan','center');}
+  if(t>=0.7)lab(c,200,270,'Shine was identical on all five. It told you nothing.','center');
+  lab(c,24,288,'Shine: 100 on every one · Contents known '+pad(k)+' / 05 · Full '+(k>=3?'01':'00'));
+}
+function a17(c,t,T){
+  lab(c,24,52,'Fixed shape');lab(c,24,162,'No shape of its own');
+  const GX=[140,200,260,320], A=[[70,120],[86,104],[72,92],[98,126]], B=[[180,232],[194,214],[172,192],[214,240]];
+  const gates=(O,y0,y1)=>GX.forEach((x,i)=>{seg(c,x,y0,x,O[i][0],INK,2.4);seg(c,x,O[i][1],x,y1,INK,2.4);});
+  gates(A,44,142);gates(B,156,256);
+  const xr=lerp(60,194,ez(sg(t,0.05,0.35)));seg(c,xr,73,xr,117,INK,4);
+  if(t>=0.35)lab(c,xr-8,128,'Stopped','right');
+  const xa=lerp(60,356,sg(t,0.1,0.9));let lo=183,hi=227,passed=0;
+  const tg=[[183,227]].concat(B.map(o=>[o[0]+3,o[1]-3]));
+  for(let i=0;i<4;i++){const f=ez(sg(xa,GX[i]-38,GX[i]-6));lo=lerp(lo,tg[i+1][0],f);hi=lerp(hi,tg[i+1][1],f); if(xa>GX[i])passed++;}
+  seg(c,xa,lo,xa,hi,ACC,4);
+  if(t>=0.9)lab(c,xa-8,258,'Through all four','right');
+  lab(c,24,288,'Fixed shape passed 01 / 04 · Shapeless passed '+pad(passed)+' / 04');
+}
+const ALTS={
+ chains:{fn:a5,dur:12,still:0.6,beats:[[0,'Born free','The whole frame is open to the dot.'],[0.16,'Dependence','Each need draws a line it cannot cross. The open region shrinks.'],[0.58,'Held','What is left is a sliver.'],[0.76,'Everywhere','Pull back. Every cell holds the same sliver, the large dot\'s included.']]},
+ water:{fn:a17,dur:12,still:0.6,beats:[[0,'Two travellers','One has a fixed shape. The other takes the shape of whatever it meets.'],[0.3,'Stopped','The fixed one fits the first opening and no other.'],[0.4,'Adapts','The other narrows, shifts and widens as each opening requires.'],[0.9,'Through','Four different openings, all passed.']]},
+ island:{fn:a31,dur:11,still:0.8,beats:[[0,'Four units','Separate, as far as anyone can see. Each reads 25.'],[0.25,'Below the surface','Lower the surface and the links appear.'],[0.55,'One structure','All four stand on the same base.'],[0.68,'A loss','One is reduced. The shock travels through the base, and the whole reads 94.']]},
+ glitters:{fn:a34,dur:11,still:0.65,beats:[[0,'Five signals','Identical outlines, identical shine.'],[0.1,'Scan','A scan shows what is inside each.'],[0.6,'One is full','The shine was the same on all five. It carried no information.']]},
+ pen:{fn:a35,dur:11,still:0.8,beats:[[0,'Force','One push moves one neighbour. Beat after beat, the count stays at one.'],[0.38,'Writing','One mark.'],[0.46,'Copies','Each reader passes it to two more.'],[0.82,'Reach','Sixty-three, and the next row would be sixty-four more.']]},
+ link:{fn:a38,dur:12,still:0.25,beats:[[0,'As built','Flow through seven sections. Only what fits the narrowest gets out.'],[0.32,'Widen the wide ones','More gets in. Exactly as much gets out.'],[0.64,'Widen the narrow one','Now the output rises.']]},
+ straw:{fn:a39,dur:11,still:0.66,beats:[[0,'One unit','Each addition is the same size. The system shows nothing.'],[0.2,'More','The total climbs toward a limit nobody is watching.'],[0.7,'The last one','Identical to the others. The system breaks.'],[0.82,'The cause','First step and last step are the same height. The cause was the whole staircase.']]},
+ eye:{fn:a40,dur:12,still:0.35,beats:[[0,'One blow','A single light is put out.'],[0.08,'Answered','Each answer puts out the lights next to it, and those answer in turn.'],[0.5,'Dark','The rule was fair at every step. The field is dark.'],[0.6,'Again','The same first blow.'],[0.72,'Not answered','One neighbour does not pass it on. Ninety-five lights stay on.']]}
+};
+SAY.forEach(s=>{if(ALTS[s.id])s.alt=ALTS[s.id];});
+
+
+
+if(typeof document!=='undefined'){
+  const $=id=>document.getElementById(id), root=document.documentElement, app=$('app');
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cv=$('cv'), c=cv.getContext('2d');
+  let idx=0, time=0, clock=0, playing=!reduced, lastNow=0, scrub=false, curBeat=-1, bag=[], cw=0, variant='A';
+  const V=()=>{const s=SAY[idx];return variant==='B'&&s.alt?s.alt:s;};
+
+  function readColors(){const cs=getComputedStyle(root), g=n=>cs.getPropertyValue(n).trim();
+    INK=g('--fg')||INK;MUTED=g('--muted')||MUTED;FAINT=g('--line-faint')||FAINT;BG=g('--bg')||BG;MARK=g('--marker')||MARK;ACC=g('--signal')||ACC;}
+  function setGround(g,save){root.setAttribute('data-ground',g);$('mlight').setAttribute('aria-pressed',g==='paper');$('mdark').setAttribute('aria-pressed',g==='night');readColors();
+    if(save){try{localStorage.setItem('sim-ground',g);}catch(e){}}}
+  let g0=null;try{g0=localStorage.getItem('sim-ground');}catch(e){}
+  if(g0!=='paper'&&g0!=='night'){const th=root.getAttribute('data-theme');g0=th==='dark'||(!th&&matchMedia('(prefers-color-scheme: dark)').matches)?'night':'paper';}
+  setGround(g0,false);
+  $('mlight').onclick=()=>setGround('paper',true);$('mdark').onclick=()=>setGround('night',true);
+
+  function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}
+  SAY.forEach((s,i)=>{const b=el('button',s.alt?'hasalt':null,pad(i+1));b.type='button';b.setAttribute('aria-label','Saying '+(i+1)+': '+s.title.join(' ')+(s.alt?' (has an abstract view)':''));b.onclick=()=>show(i);$('index').appendChild(b);});
+
+  function show(i,keepHash){
+    idx=(i+SAY.length)%SAY.length; const s=SAY[idx], v=V();
+    time=reduced?v.still*v.dur:0; curBeat=-1;
+    $('view').hidden=!s.alt; $('va').setAttribute('aria-pressed',!(variant==='B'&&s.alt)); $('vb').setAttribute('aria-pressed',!!(variant==='B'&&s.alt));
+    $('count').textContent=pad(idx+1)+' / '+pad(SAY.length);
+    $('fig').textContent='Fig. '+pad(idx+1);
+    $('kno').textContent='No. '+pad(idx+1);
+    $('kmethod').textContent='Method · '+s.method+(s.alt?' · view '+(v===s?'A':'B'):'');
+    const h=$('title');h.textContent='';h.appendChild(el('b',null,s.title[0]));h.appendChild(el('i',null,s.title[1]));
+    const sp=$('specs');sp.textContent='';
+    [['Attributed to',s.who],['Year',s.year],['Source',s.source],['Loop',v.dur.toFixed(1)+' s · '+pad(v.beats.length)+' beats']].forEach(r=>{const d=el('div');d.appendChild(el('span',null,r[0]));d.appendChild(el('span',null,r[1]));sp.appendChild(d);});
+    $('context').textContent=s.context; $('missed').textContent=s.missed;
+    $('claim').hidden=!s.says; $('says').textContent=s.says||''; $('saysnot').textContent=s.not||'';
+    const ol=$('beats');ol.textContent='';
+    const tr=$('track');tr.querySelectorAll('.tick').forEach(n=>n.remove());
+    v.beats.forEach((b,j)=>{
+      const li=el('li'),bt=el('button');bt.type='button';
+      bt.appendChild(el('span','n','['+pad(j+1)+']'));bt.appendChild(el('span','l',b[1]));bt.appendChild(el('span','x',b[2]));
+      bt.onclick=()=>{time=(b[0]+0.001)*v.dur;};li.appendChild(bt);ol.appendChild(li);
+      const tk=el('button','tick');tk.type='button';tk.style.left=(b[0]*100)+'%';tk.setAttribute('aria-label','Jump to beat '+(j+1)+': '+b[1]);tk.appendChild(el('span',null,pad(j+1)));
+      tk.onclick=()=>{time=(b[0]+0.001)*v.dur;};tr.appendChild(tk);
+    });
+    $('strip').textContent=('SIM_2026_'+pad(idx+1)+' · V.02 · '+s.id.toUpperCase()+' · ').repeat(6);
+    [...$('index').children].forEach((b,j)=>b.setAttribute('aria-current',j===idx?'true':'false'));
+    cv.setAttribute('aria-label','Animated drawing: '+s.title.join(' ')+' '+v.beats.map(b=>b[2]).join(' '));
+    if(!keepHash){try{if(location.hash!=='#'+s.id)location.hash=s.id;}catch(e){}}
+    app.classList.remove('cut');void app.offsetWidth;app.classList.add('cut');
+    if(!playing)paint();
+  }
+  function random(){ if(!bag.length){bag=SAY.map((_,i)=>i).filter(i=>i!==idx);for(let i=bag.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]];}}
+    show(bag.pop()); }
+  function setPlaying(p){playing=p;$('play').textContent=p?'Pause':'Play';}
+  $('prev').onclick=()=>show(idx-1); $('next').onclick=()=>show(idx+1); $('rand').onclick=random;
+  $('play').onclick=()=>setPlaying(!playing);
+  function setVariant(x){variant=x;show(idx,true);}
+  $('va').onclick=()=>setVariant('A'); $('vb').onclick=()=>setVariant('B');
+  addEventListener('keydown',e=>{ if(e.metaKey||e.ctrlKey||e.altKey)return;
+    if(e.key==='ArrowRight'){show(idx+1);e.preventDefault();}
+    else if(e.key==='ArrowLeft'){show(idx-1);e.preventDefault();}
+    else if(e.key==='r'||e.key==='R'){random();}
+    else if((e.key==='v'||e.key==='V')&&SAY[idx].alt){setVariant(variant==='B'?'A':'B');}
+    else if(e.key===' '&&!(document.activeElement&&document.activeElement.tagName==='BUTTON')){setPlaying(!playing);e.preventDefault();} });
+  const rail=$('rail');
+  const fromX=x=>{const r=$('track').getBoundingClientRect();time=cl((x-r.left)/r.width)*0.999*V().dur;};
+  rail.addEventListener('pointerdown',e=>{ if(e.target.closest('button'))return; scrub=true; try{rail.setPointerCapture(e.pointerId);}catch(_){} fromX(e.clientX); });
+  rail.addEventListener('pointermove',e=>{ if(scrub)fromX(e.clientX); });
+  ['pointerup','pointercancel'].forEach(n=>rail.addEventListener(n,()=>{scrub=false;}));
+  addEventListener('hashchange',()=>{const i=SAY.findIndex(s=>'#'+s.id===location.hash);if(i>=0&&i!==idx)show(i,true);});
+
+  function paint(){
+    const s=V(), w=cv.clientWidth, dpr=Math.min(2,window.devicePixelRatio||1);
+    if(!w)return;
+    if(w!==cw){cw=w;cv.width=Math.round(w*dpr);cv.height=Math.round(w*0.75*dpr);}
+    const t=(time%s.dur)/s.dur, k=cv.width/400;
+    c.setTransform(k,0,0,k,0,0);c.globalAlpha=1;c.clearRect(0,0,400,300);
+    c.save();frameGrid(c);c.restore();
+    c.save();try{if('letterSpacing' in c)c.letterSpacing='0.4px';}catch(e){}
+    ESC=null;s.fn(c,t,clock);c.restore();
+    const es=$('esc'); if(ESC){es.hidden=false;es.style.left=(ESC[0]/4)+'%';es.style.top=(ESC[1]/3)+'%';}else es.hidden=true;
+    $('head').style.left=(t*100)+'%';
+    $('readout').textContent='T+ '+(t*s.dur).toFixed(1).padStart(4,'0')+' / '+s.dur.toFixed(1)+' S';
+    let b=0;for(let j=0;j<s.beats.length;j++)if(t>=s.beats[j][0])b=j;
+    if(b!==curBeat){curBeat=b;
+      $('beatno').textContent='['+pad(b+1)+'] '+s.beats[b][1];$('beattext').textContent=s.beats[b][2];
+      [...$('beats').children].forEach((li,j)=>li.firstChild.classList.toggle('on',j===b));
+    }
+    $('track').querySelectorAll('.tick').forEach((tk,j)=>tk.classList.toggle('past',j<=b));
+  }
+  function frame(now){
+    const dt=Math.min(0.1,(now-lastNow)/1000||0);lastNow=now;
+    if(playing&&!scrub){time+=dt;clock+=dt;}
+    paint();requestAnimationFrame(frame);
+  }
+  window.simSeek=(i,t,vv)=>{variant=vv||'A';show(i,true);setPlaying(false);time=t*V().dur;clock=time;paint();};
+  const h0=SAY.findIndex(s=>'#'+s.id===location.hash);
+  setPlaying(playing);
+  show(h0>=0?h0:0,true);
+  requestAnimationFrame(frame);
+  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{cw=0;});
+}
+</script>
+</body>
+</html>
